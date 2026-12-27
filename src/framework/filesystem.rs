@@ -221,6 +221,10 @@ impl Filesystem {
         self.vfs.push_back(vfs);
     }
 
+    pub fn user_root(&self) -> Option<PathBuf> {
+        self.user_vfs.roots().iter().find_map(|root| root.to_path_buf())
+    }
+
     pub fn mount_user_vfs(&mut self, vfs: Box<dyn vfs::VFS>) {
         self.user_vfs.push_back(vfs);
     }
@@ -413,4 +417,11 @@ pub fn unmount_vfs(ctx: &mut Context, root: &PathBuf) {
 /// Unmounts a user VFS with a provided root path.
 pub fn unmount_user_vfs(ctx: &mut Context, root: &PathBuf) {
     ctx.filesystem.unmount_user_vfs(root)
+}
+
+/// Resolve a user-VFS path to a real filesystem path when the user mount is a PhysicalFS.
+pub fn user_physical_path<P: AsRef<path::Path>>(ctx: &Context, path: P) -> Option<PathBuf> {
+    let rel = path.as_ref();
+    let rel = rel.strip_prefix("/").unwrap_or(rel);
+    ctx.filesystem.user_root().map(|base| base.join(rel))
 }

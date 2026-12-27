@@ -524,12 +524,153 @@ impl GlContextHolder {
     }
 }
 
+
+struct ShadowMaskTarget {
+    fbo: glow::Framebuffer,
+    tex: glow::Texture,
+    width: u32,
+    height: u32,
+    program: glow::Program,
+    vao: glow::VertexArray,
+}
+
+impl ShadowMaskTarget {
+    unsafe fn create(gl: &glow::Context, width: u32, height: u32) -> Result<Self, String> {
+        let w = width.max(1);
+        let h = height.max(1);
+        let tex = gl.create_texture().map_err(|e| format!("shadow tex: {e}"))?;
+        gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::NEAREST as i32);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::NEAREST as i32);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
+        gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+        gl.tex_image_2d(
+            glow::TEXTURE_2D,
+            0,
+            glow::RGBA8 as i32,
+            w as i32,
+            h as i32,
+            0,
+            glow::RGBA,
+            glow::UNSIGNED_BYTE,
+            glow::PixelUnpackData::Slice(None),
+        );
+        let fbo = gl.create_framebuffer().map_err(|e| format!("shadow fbo: {e}"))?;
+        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+        gl.framebuffer_texture_2d(
+            glow::FRAMEBUFFER,
+            glow::COLOR_ATTACHMENT0,
+            glow::TEXTURE_2D,
+            Some(tex),
+            0,
+        );
+        let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
+        if status != glow::FRAMEBUFFER_COMPLETE {
+            gl.delete_framebuffer(fbo);
+            gl.delete_texture(tex);
+            return Err(format!("shadow fbo incomplete 0x{status:x}"));
+        }
+
+        let is_es = gl.version().is_embedded;
+        let header = if is_es {
+            "#version 300 es\nprecision highp float;\n"
+        } else {
+            "#version 330 core\n"
+        };
+        let vs = format!("{header}{}", SHADOW_VS);
+        let fs = format!("{header}{}", SHADOW_FS);
+
+        let compile = |kind: u32, src: &str| -> Result<glow::Shader, String> {
+            let sh = gl.create_shader(kind).map_err(|e| e.to_string())?;
+            gl.shader_source(sh, src);
+            gl.compile_shader(sh);
+            if !gl.get_shader_compile_status(sh) {
+                let log = gl.get_shader_info_log(sh);
+                gl.delete_shader(sh);
+                return Err(log);
+            }
+            Ok(sh)
+        };
+        let vsh = compile(glow::VERTEX_SHADER, &vs)?;
+        let fsh = compile(glow::FRAGMENT_SHADER, &fs)?;
+        let program = gl.create_program().map_err(|e| e.to_string())?;
+        gl.attach_shader(program, vsh);
+        gl.attach_shader(program, fsh);
+        gl.link_program(program);
+        gl.delete_shader(vsh);
+        gl.delete_shader(fsh);
+        if !gl.get_program_link_status(program) {
+            return Err(gl.get_program_info_log(program));
+        }
+        let vao = gl.create_vertex_array().map_err(|e| e.to_string())?;
+        Ok(Self { fbo, tex, width: w, height: h, program, vao })
+    }
+
+    unsafe fn destroy(self, gl: &glow::Context) {
+        gl.delete_framebuffer(self.fbo);
+        gl.delete_texture(self.tex);
+        gl.delete_program(self.program);
+        gl.delete_vertex_array(self.vao);
+    }
+}
+
+const SHADOW_VS: &str = r#"
+out vec2 v_uv;
+void main() {
+    vec2 pos = vec2(
+        (gl_VertexID == 1) ? 3.0 : -1.0,
+        (gl_VertexID == 2) ? 3.0 : -1.0
+    );
+    v_uv = pos * 0.5 + 0.5;
+    gl_Position = vec4(pos, 0.0, 1.0);
+}
+"#;
+
+const SHADOW_FS: &str = r#"
+in vec2 v_uv;
+out vec4 fragColor;
+uniform sampler2D u_mask;
+uniform vec2 u_texel;
+uniform vec3 u_off0;
+uniform vec3 u_off1;
+uniform vec3 u_off2;
+uniform int u_layers;
+uniform vec3 u_color;
+
+float sampleMask(vec2 uv) {
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) {
+        return 0.0;
+    }
+    return texture(u_mask, uv).r;
+}
+
+void main() {
+    float a = 0.0;
+    float s0 = sampleMask(v_uv - vec2(u_off0.x, -u_off0.y) * u_texel);
+    a = 1.0 - (1.0 - a) * (1.0 - s0 * u_off0.z);
+    if (u_layers > 1) {
+        float s1 = sampleMask(v_uv - vec2(u_off1.x, -u_off1.y) * u_texel);
+        a = 1.0 - (1.0 - a) * (1.0 - s1 * u_off1.z);
+    }
+    if (u_layers > 2) {
+        float s2 = sampleMask(v_uv - vec2(u_off2.x, -u_off2.y) * u_texel);
+        a = 1.0 - (1.0 - a) * (1.0 - s2 * u_off2.z);
+    }
+    fragColor = vec4(u_color, a);
+}
+"#;
+
 pub struct OpenGLRenderer {
     platform: RefCell<Box<dyn GLPlatformFunctions>>,
     gl: OnceCell<GlContextHolder>,
     render_data: RefCell<Option<RenderData>>,
     def_matrix: [[f32; 4]; 4],
     curr_matrix: [[f32; 4]; 4],
+    hd2d_params: crate::graphics::hd2d::Hd2dFrameParams,
+    hd2d_pipeline: Option<crate::framework::render::hd2d_gl::Hd2dGlPipeline>,
+    hd2d_failed: bool,
+    shadow_mask: Option<ShadowMaskTarget>,
+    overlay_state: Option<((i32, i32, i32, i32), (f32, f32))>,
 }
 
 impl OpenGLRenderer {
@@ -543,6 +684,11 @@ impl OpenGLRenderer {
             render_data: RefCell::new(None),
             def_matrix: [[0.0; 4]; 4],
             curr_matrix: [[0.0; 4]; 4],
+            hd2d_params: crate::graphics::hd2d::Hd2dFrameParams::default(),
+            hd2d_pipeline: None,
+            hd2d_failed: false,
+            shadow_mask: None,
+            overlay_state: None,
         }
     }
 
@@ -607,7 +753,61 @@ impl BackendRenderer for OpenGLRenderer {
         }
     }
 
+    fn set_hd2d_params(&mut self, params: crate::graphics::hd2d::Hd2dFrameParams) {
+        self.hd2d_params = params;
+    }
+
     fn present(&mut self) -> GameResult {
+        if self.hd2d_params.active && !self.hd2d_failed {
+            unsafe {
+                let gl_holder = self.get_context_holder().clone();
+                let gl = gl_holder.ctx_ref();
+                if self.hd2d_pipeline.is_none() {
+                    match crate::framework::render::hd2d_gl::Hd2dGlPipeline::new(gl) {
+                        Ok(pipe) => self.hd2d_pipeline = Some(pipe),
+                        Err(err) => {
+                            log::warn!("HD-2D: pipeline init failed, falling back to original renderer: {err}");
+                            self.hd2d_failed = true;
+                        }
+                    }
+                }
+
+                if let Some(mut pipe) = self.hd2d_pipeline.take() {
+                    let info = {
+                        let rd = self.get_render_data()?;
+                        (
+                            rd.surf_texture,
+                            rd.surf_texture_size,
+                            rd.render_fbo,
+                            rd.output_window_size,
+                            rd.output_viewport,
+                        )
+                    };
+                    let res = pipe.render(
+                        gl,
+                        info.0,
+                        info.1,
+                        info.2,
+                        info.3,
+                        info.4,
+                        &self.hd2d_params,
+                    );
+                    match res {
+                        Ok(()) => {
+                            self.hd2d_pipeline = Some(pipe);
+                            check_gl_errors("present_hd2d", gl);
+                            return Ok(());
+                        }
+                        Err(err) => {
+                            log::warn!("HD-2D: render failed, falling back to original renderer: {err}");
+                            pipe.destroy(gl);
+                            self.hd2d_failed = true;
+                        }
+                    }
+                }
+            }
+        }
+
         unsafe {
             let gl = self.get_context();
 
@@ -668,7 +868,8 @@ impl BackendRenderer for OpenGLRenderer {
         display_size: (f32, f32),
         viewport_rect: Option<Rect<u32>>,
     ) -> GameResult {
-        let gl = self.get_context();
+        let gl_holder = self.get_context_holder().clone();
+        let gl = gl_holder.ctx_ref();
 
         unsafe {
             let (window_size, vp) = {
@@ -707,6 +908,13 @@ impl BackendRenderer for OpenGLRenderer {
                 [-1.0, 1.0, 0.0, 1.0],
             ];
 
+            self.def_matrix = matrix;
+            self.curr_matrix = matrix;
+            self.overlay_state = Some((vp, (w, h)));
+
+            gl.enable(glow::BLEND);
+            gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+
             let render_data = self.get_render_data()?;
             gl.use_program(render_data.tex_shader.program_id);
             gl.uniform_1_i32(render_data.tex_shader.texture.as_ref(), 0);
@@ -714,6 +922,9 @@ impl BackendRenderer for OpenGLRenderer {
 
             gl.use_program(render_data.fill_shader.program_id);
             gl.uniform_matrix_4_f32_slice(render_data.fill_shader.proj_mtx.as_ref(), false, matrix.as_flattened());
+
+            gl.use_program(render_data.fill_water_shader.program_id);
+            gl.uniform_matrix_4_f32_slice(render_data.fill_water_shader.proj_mtx.as_ref(), false, matrix.as_flattened());
         }
 
         check_gl_errors("prepare_overlay_pass", &gl);
@@ -739,6 +950,7 @@ impl BackendRenderer for OpenGLRenderer {
     }
 
     fn prepare_draw(&mut self, width: f32, height: f32) -> GameResult {
+        self.overlay_state = None;
         self.def_matrix = [
             [2.0 / width, 0.0, 0.0, 0.0],
             [0.0, 2.0 / -height, 0.0, 0.0],
@@ -1011,15 +1223,128 @@ impl BackendRenderer for OpenGLRenderer {
                     false,
                     self.curr_matrix.as_flattened(),
                 );
-                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(render_data.surf_framebuffer));
-                let (sw, sh) = render_data.surf_texture_size;
-                gl.viewport(0, 0, sw as _, sh as _);
-                render_data.active_fbo_height = sh;
+                if let Some((vp, _)) = self.overlay_state {
+                    gl.bind_framebuffer(glow::FRAMEBUFFER, render_data.render_fbo);
+                    gl.viewport(vp.0, vp.1, vp.2, vp.3);
+                    render_data.active_fbo_height = render_data.output_window_size.1.max(1);
+                } else {
+                    gl.bind_framebuffer(glow::FRAMEBUFFER, Some(render_data.surf_framebuffer));
+                    let (sw, sh) = render_data.surf_texture_size;
+                    gl.viewport(0, 0, sw as _, sh as _);
+                    render_data.active_fbo_height = sh;
+                }
             }
         }
 
         check_gl_errors("set_render_target", &self.get_context());
 
+        Ok(())
+    }
+
+
+    fn draw_cast_shadow_mask(
+        &mut self,
+        vertices: &[VertexData],
+        offsets: &[(f32, f32, f32)],
+        color: (u8, u8, u8),
+    ) -> GameResult {
+        if vertices.is_empty() || offsets.is_empty() {
+            return Ok(());
+        }
+        let gl_holder = self.get_context_holder().clone();
+        let gl = gl_holder.ctx_ref();
+        unsafe {
+            let (surf_fbo, canvas_w, canvas_h) = {
+                let rd = self.get_render_data()?;
+                (rd.surf_framebuffer, rd.surf_texture_size.0.max(1), rd.surf_texture_size.1.max(1))
+            };
+
+            let needs_new = match &self.shadow_mask {
+                Some(m) => m.width != canvas_w || m.height != canvas_h,
+                None => true,
+            };
+            if needs_new {
+                if let Some(old) = self.shadow_mask.take() {
+                    old.destroy(&gl);
+                }
+                match ShadowMaskTarget::create(&gl, canvas_w, canvas_h) {
+                    Ok(m) => self.shadow_mask = Some(m),
+                    Err(err) => {
+                        log::warn!("HD-2D shadow mask init failed: {err}");
+                        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(surf_fbo));
+                        return Ok(());
+                    }
+                }
+            }
+
+            let mask_fbo = self.shadow_mask.as_ref().unwrap().fbo;
+            let mask_tex = self.shadow_mask.as_ref().unwrap().tex;
+            let program = self.shadow_mask.as_ref().unwrap().program;
+            let vao = self.shadow_mask.as_ref().unwrap().vao;
+
+            gl.disable(glow::SCISSOR_TEST);
+            gl.disable(glow::BLEND);
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(mask_fbo));
+            gl.viewport(0, 0, canvas_w as i32, canvas_h as i32);
+            gl.clear_color(0.0, 0.0, 0.0, 1.0);
+            gl.clear(glow::COLOR_BUFFER_BIT);
+
+            self.draw_immediate_tex_id(
+                glow::TRIANGLES,
+                vertices,
+                None,
+                None,
+                BackendShader::Fill,
+                0,
+            )?;
+
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(surf_fbo));
+            gl.viewport(0, 0, canvas_w as i32, canvas_h as i32);
+            gl.enable(glow::BLEND);
+            gl.blend_equation(glow::FUNC_ADD);
+            gl.blend_func(glow::SRC_ALPHA, glow::ONE_MINUS_SRC_ALPHA);
+            gl.bind_vertex_array(Some(vao));
+            gl.use_program(Some(program));
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, Some(mask_tex));
+            if let Some(loc) = gl.get_uniform_location(program, "u_mask") {
+                gl.uniform_1_i32(Some(&loc), 0);
+            }
+            if let Some(loc) = gl.get_uniform_location(program, "u_texel") {
+                gl.uniform_2_f32(Some(&loc), 1.0 / canvas_w as f32, 1.0 / canvas_h as f32);
+            }
+            let mut packed = [[0.0f32; 3]; 3];
+            for (i, off) in offsets.iter().take(3).enumerate() {
+                packed[i] = [off.0, off.1, off.2];
+            }
+            if let Some(loc) = gl.get_uniform_location(program, "u_off0") {
+                gl.uniform_3_f32(Some(&loc), packed[0][0], packed[0][1], packed[0][2]);
+            }
+            if let Some(loc) = gl.get_uniform_location(program, "u_off1") {
+                gl.uniform_3_f32(Some(&loc), packed[1][0], packed[1][1], packed[1][2]);
+            }
+            if let Some(loc) = gl.get_uniform_location(program, "u_off2") {
+                gl.uniform_3_f32(Some(&loc), packed[2][0], packed[2][1], packed[2][2]);
+            }
+            if let Some(loc) = gl.get_uniform_location(program, "u_layers") {
+                gl.uniform_1_i32(Some(&loc), offsets.len().min(3) as i32);
+            }
+            if let Some(loc) = gl.get_uniform_location(program, "u_color") {
+                gl.uniform_3_f32(
+                    Some(&loc),
+                    color.0 as f32 / 255.0,
+                    color.1 as f32 / 255.0,
+                    color.2 as f32 / 255.0,
+                );
+            }
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            gl.bind_texture(glow::TEXTURE_2D, None);
+            let restore = self.get_render_data()?.vao;
+            gl.bind_vertex_array(restore);
+
+            let rd = self.get_render_data()?;
+            gl.use_program(rd.fill_shader.program_id);
+        }
         Ok(())
     }
 
@@ -1062,12 +1387,21 @@ impl BackendRenderer for OpenGLRenderer {
         unsafe {
             if let Some(rect) = &rect {
                 gl.enable(glow::SCISSOR_TEST);
-                gl.scissor(
-                    rect.left as i32,
-                    render_data.active_fbo_height as i32 - rect.bottom as i32,
-                    rect.width() as i32,
-                    rect.height() as i32,
-                );
+                if let Some(((vx, vy, vw, vh), (dw, dh))) = self.overlay_state {
+                    let sx = vx + ((rect.left as f32) * (vw as f32) / dw.max(1.0)).round() as i32;
+                    let sy_top = ((rect.top as f32) * (vh as f32) / dh.max(1.0)).round() as i32;
+                    let sy_bot = ((rect.bottom as f32) * (vh as f32) / dh.max(1.0)).round() as i32;
+                    let sw = ((rect.width() as f32) * (vw as f32) / dw.max(1.0)).round().max(0.0) as i32;
+                    let sh = (sy_bot - sy_top).max(0);
+                    gl.scissor(sx, vy + vh - sy_bot, sw, sh);
+                } else {
+                    gl.scissor(
+                        rect.left as i32,
+                        render_data.active_fbo_height as i32 - rect.bottom as i32,
+                        rect.width() as i32,
+                        rect.height() as i32,
+                    );
+                }
             } else {
                 gl.disable(glow::SCISSOR_TEST);
             }
@@ -1829,6 +2163,20 @@ fn primitive_count_to_vertex_count(prim_type: PrimitiveType, prim_count: usize) 
 
 impl Drop for OpenGLRenderer {
     fn drop(&mut self) {
+        if let Some(mut pipe) = self.hd2d_pipeline.take() {
+            if let Some(context) = self.gl.get() {
+                unsafe {
+                    pipe.destroy(context.ctx_ref());
+                }
+            }
+        }
+        if let Some(mask) = self.shadow_mask.take() {
+            if let Some(context) = self.gl.get() {
+                unsafe {
+                    mask.destroy(context.ctx_ref());
+                }
+            }
+        }
         let context = self.gl.get_mut();
         if let Some(context) = context {
             context.renderer_dropped();

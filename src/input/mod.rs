@@ -7,3 +7,4 @@ pub mod player_controller;
 pub mod replay_player_controller;
 pub mod touch_controls;
 pub mod touch_player_controller;
+pub mod touch_layout;

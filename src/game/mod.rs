@@ -335,11 +335,30 @@ impl Game {
         if let Some(scene) = self.scene.get_mut() {
             let state_ref = self.state.get_mut();
 
+            state_ref.hd2d_frame.active = false;
+            state_ref.hd2d_time_sec = self.start_time.elapsed().as_secs_f32();
+
+            // 1. World scene draws into surf_texture
             scene.draw(state_ref, ctx)?;
+
+            // 2. Pass collected HD-2D lights & biome preset to renderer, then present
+            //    (runs 6-pass GLES 3.0 HD-2D pipeline when active, or original blit when Off)
+            let hd2d_params = state_ref.hd2d_frame.clone();
+            graphics::set_hd2d_params(ctx, hd2d_params);
+            graphics::present(ctx)?;
+
+            // 3. Post-process UI & Touch Overlay Pass (QA P-9):
+            //    Draw HUD, Chinese dialogue boxes, menus, touch customizer, and touch controls
+            //    AFTER HD-2D post-processing directly onto the crisp window framebuffer!
+            let (cw, ch) = ctx.viewport.canvas_size;
+            graphics::prepare_overlay_pass(ctx, (cw as f32, ch as f32), Some(ctx.viewport.viewport_rect))?;
+            scene.draw_overlay(state_ref, ctx)?;
+
             if state_ref.settings.touch_controls && state_ref.settings.display_touch_controls {
+                let touch_layout = crate::input::touch_layout::compute(state_ref, ctx);
                 state_ref.touch_controls.draw(
-                    state_ref.canvas_size,
-                    state_ref.scale,
+                    &touch_layout,
+                    state_ref.touch_custom.opacity,
                     &state_ref.constants,
                     &mut state_ref.texture_set,
                     ctx,
@@ -351,9 +370,6 @@ impl Game {
             }
 
             self.graph.draw(&self.pacer, state_ref, ctx)?;
-
-            // Blit the canvas to the window framebuffer; overlay renders on top.
-            graphics::present(ctx)?;
 
             self.ui.draw(state_ref, ctx, scene)?;
         }
@@ -388,6 +404,8 @@ impl BackendCallbacks for Game {
 
     fn on_focus_lost(&mut self, ctx: &mut Context) -> GameResult {
         let state_ref = self.state.get_mut();
+        // Drop every active touch so a background switch cannot leave a stuck direction or button.
+        state_ref.touch_controls.clear_touches();
         if state_ref.settings.pause_on_focus_loss {
             ctx.suspended = true;
             state_ref.sound_manager.pause(ctx);

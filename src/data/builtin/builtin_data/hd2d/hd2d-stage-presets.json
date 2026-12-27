@@ -1,0 +1,1297 @@
+{
+  "schema_version": "1.0",
+  "source": "Doukutsu.exe PE 0x937B0 (95 vanilla stages) + Stage 95 Memorial",
+  "presets": {
+    "first_cave": {
+      "label": "最初的洞窟（冷蓝石窟）",
+      "ambient_rgb": [
+        0.96,
+        0.98,
+        1.02
+      ],
+      "min_light_floor": 0.96,
+      "fog_rgb": [
+        0.14,
+        0.2,
+        0.3
+      ],
+      "fog_density": 0.22,
+      "fog_top": 0.55,
+      "fog_bottom": 0.85,
+      "particle_type": "dust_cool",
+      "particle_rgb": [
+        0.72,
+        0.84,
+        0.96
+      ],
+      "particle_count": 28,
+      "bloom_threshold": 0.72,
+      "bloom_intensity": 0.45,
+      "shadow_tint": [
+        0.88,
+        0.94,
+        1.08
+      ],
+      "highlight_tint": [
+        1.08,
+        1.02,
+        0.92
+      ],
+      "split_strength": 0.28,
+      "tilt_top": 0.38,
+      "tilt_bottom": 0.32,
+      "vignette": 0.22
+    },
+    "mimiga_village": {
+      "label": "咪咪卡村落（暖岩聚落）",
+      "ambient_rgb": [
+        1.02,
+        1.0,
+        0.96
+      ],
+      "min_light_floor": 0.96,
+      "fog_rgb": [
+        0.24,
+        0.22,
+        0.19
+      ],
+      "fog_density": 0.16,
+      "fog_top": 0.45,
+      "fog_bottom": 0.65,
+      "particle_type": "pollen_warm",
+      "particle_rgb": [
+        0.98,
+        0.9,
+        0.7
+      ],
+      "particle_count": 24,
+      "bloom_threshold": 0.74,
+      "bloom_intensity": 0.42,
+      "shadow_tint": [
+        0.92,
+        0.95,
+        1.04
+      ],
+      "highlight_tint": [
+        1.1,
+        1.03,
+        0.9
+      ],
+      "split_strength": 0.26,
+      "tilt_top": 0.35,
+      "tilt_bottom": 0.28,
+      "vignette": 0.18
+    },
+    "indoor_warm": {
+      "label": "小屋/室内暖光（亚瑟之家、珍卡之家等）",
+      "ambient_rgb": [
+        1.02,
+        1.0,
+        0.96
+      ],
+      "min_light_floor": 0.96,
+      "fog_rgb": [
+        0.22,
+        0.18,
+        0.15
+      ],
+      "fog_density": 0.1,
+      "fog_top": 0.35,
+      "fog_bottom": 0.45,
+      "particle_type": "dust_warm",
+      "particle_rgb": [
+        1.0,
+        0.88,
+        0.68
+      ],
+      "particle_count": 14,
+      "bloom_threshold": 0.7,
+      "bloom_intensity": 0.46,
+      "shadow_tint": [
+        0.94,
+        0.92,
+        1.02
+      ],
+      "highlight_tint": [
+        1.12,
+        1.02,
+        0.88
+      ],
+      "split_strength": 0.25,
+      "tilt_top": 0.28,
+      "tilt_bottom": 0.24,
+      "vignette": 0.2
+    },
+    "egg_corridor": {
+      "label": "蛋之回廊（冷青设施+暖灯）",
+      "ambient_rgb": [
+        0.96,
+        0.98,
+        1.02
+      ],
+      "min_light_floor": 0.96,
+      "fog_rgb": [
+        0.16,
+        0.24,
+        0.28
+      ],
+      "fog_density": 0.18,
+      "fog_top": 0.5,
+      "fog_bottom": 0.7,
+      "particle_type": "spore_cyan",
+      "particle_rgb": [
+        0.7,
+        0.95,
+        0.92
+      ],
+      "particle_count": 26,
+      "bloom_threshold": 0.7,
+      "bloom_intensity": 0.48,
+      "shadow_tint": [
+        0.88,
+        0.98,
+        1.06
+      ],
+      "highlight_tint": [
+        1.08,
+        1.04,
+        0.92
+      ],
+      "split_strength": 0.28,
+      "tilt_top": 0.36,
+      "tilt_bottom": 0.3,
+      "vignette": 0.2
+    },
+    "grasstown": {
+      "label": "草丛区（青苔林间微风）",
+      "ambient_rgb": [
+        1.0,
+        1.0,
+        0.98
+      ],
+      "min_light_floor": 0.96,
+      "fog_rgb": [
+        0.18,
+        0.25,
+        0.2
+      ],
+      "fog_density": 0.18,
+      "fog_top": 0.45,
+      "fog_bottom": 0.7,
+      "particle_type": "spore_green",
+      "particle_rgb": [
+        0.82,
+        0.96,
+        0.74
+      ],
+      "particle_count": 30,
+      "bloom_threshold": 0.74,
+      "bloom_intensity": 0.42,
+      "shadow_tint": [
+        0.9,
+        0.98,
+        1.02
+      ],
+      "highlight_tint": [
+        1.1,
+        1.04,
+        0.9
+      ],
+      "split_strength": 0.26,
+      "tilt_top": 0.36,
+      "tilt_bottom": 0.3,
+      "vignette": 0.18
+    },
+    "sand_zone": {
+      "label": "砂区（暖橙沙尘）",
+      "ambient_rgb": [
+        1.02,
+        1.0,
+        0.96
+      ],
+      "min_light_floor": 0.96,
+      "fog_rgb": [
+        0.32,
+        0.24,
+        0.16
+      ],
+      "fog_density": 0.22,
+      "fog_top": 0.4,
+      "fog_bottom": 0.85,
+      "particle_type": "sand_mote",
+      "particle_rgb": [
+        1.0,
+        0.86,
+        0.62
+      ],
+      "particle_count": 34,
+      "bloom_threshold": 0.72,
+      "bloom_intensity": 0.46,
+      "shadow_tint": [
+        0.94,
+        0.92,
+        1.02
+      ],
+      "highlight_tint": [
+        1.12,
+        1.02,
+        0.86
+      ],
+      "split_strength": 0.3,
+      "tilt_top": 0.36,
+      "tilt_bottom": 0.3,
+      "vignette": 0.2
+    },
+    "labyrinth": {
+      "label": "迷宫（幽暗冷绿遗迹）",
+      "ambient_rgb": [
+        0.96,
+        0.98,
+        1.02
+      ],
+      "min_light_floor": 0.96,
+      "fog_rgb": [
+        0.13,
+        0.18,
+        0.2
+      ],
+      "fog_density": 0.24,
+      "fog_top": 0.6,
+      "fog_bottom": 0.85,
+      "particle_type": "dust_cool",
+      "particle_rgb": [
+        0.68,
+        0.82,
+        0.8
+      ],
+      "particle_count": 26,
+      "bloom_threshold": 0.68,
+      "bloom_intensity": 0.5,
+      "shadow_tint": [
+        0.86,
+        0.96,
+        1.06
+      ],
+      "highlight_tint": [
+        1.08,
+        1.0,
+        0.9
+      ],
+      "split_strength": 0.3,
+      "tilt_top": 0.4,
+      "tilt_bottom": 0.32,
+      "vignette": 0.24
+    },
+    "waterway_core": {
+      "label": "水路/核心地带（深蓝潮湿反光）",
+      "ambient_rgb": [
+        0.96,
+        0.98,
+        1.02
+      ],
+      "min_light_floor": 0.96,
+      "fog_rgb": [
+        0.1,
+        0.2,
+        0.32
+      ],
+      "fog_density": 0.24,
+      "fog_top": 0.45,
+      "fog_bottom": 0.9,
+      "particle_type": "mist_droplet",
+      "particle_rgb": [
+        0.66,
+        0.88,
+        1.0
+      ],
+      "particle_count": 32,
+      "bloom_threshold": 0.68,
+      "bloom_intensity": 0.5,
+      "shadow_tint": [
+        0.84,
+        0.94,
+        1.1
+      ],
+      "highlight_tint": [
+        1.04,
+        1.06,
+        0.98
+      ],
+      "split_strength": 0.3,
+      "tilt_top": 0.36,
+      "tilt_bottom": 0.32,
+      "vignette": 0.22
+    },
+    "plantation": {
+      "label": "大农场/牢房（青翠开阔+高空微雾）",
+      "ambient_rgb": [
+        1.0,
+        1.0,
+        0.98
+      ],
+      "min_light_floor": 0.96,
+      "fog_rgb": [
+        0.2,
+        0.26,
+        0.26
+      ],
+      "fog_density": 0.16,
+      "fog_top": 0.55,
+      "fog_bottom": 0.6,
+      "particle_type": "pollen_warm",
+      "particle_rgb": [
+        0.9,
+        0.96,
+        0.8
+      ],
+      "particle_count": 28,
+      "bloom_threshold": 0.74,
+      "bloom_intensity": 0.42,
+      "shadow_tint": [
+        0.9,
+        0.96,
+        1.04
+      ],
+      "highlight_tint": [
+        1.08,
+        1.04,
+        0.92
+      ],
+      "split_strength": 0.25,
+      "tilt_top": 0.36,
+      "tilt_bottom": 0.28,
+      "vignette": 0.18
+    },
+    "outer_wall": {
+      "label": "外壁/夜空月光（高冷银蓝）",
+      "ambient_rgb": [
+        0.96,
+        0.98,
+        1.02
+      ],
+      "min_light_floor": 0.96,
+      "fog_rgb": [
+        0.1,
+        0.14,
+        0.26
+      ],
+      "fog_density": 0.18,
+      "fog_top": 0.4,
+      "fog_bottom": 0.75,
+      "particle_type": "cloud_wisp",
+      "particle_rgb": [
+        0.78,
+        0.88,
+        1.0
+      ],
+      "particle_count": 24,
+      "bloom_threshold": 0.68,
+      "bloom_intensity": 0.52,
+      "shadow_tint": [
+        0.84,
+        0.9,
+        1.12
+      ],
+      "highlight_tint": [
+        1.04,
+        1.04,
+        1.0
+      ],
+      "split_strength": 0.32,
+      "tilt_top": 0.32,
+      "tilt_bottom": 0.28,
+      "vignette": 0.22
+    },
+    "balcony_sky": {
+      "label": "天台/王座/落下（高空薄雾晨曦）",
+      "ambient_rgb": [
+        1.0,
+        1.0,
+        0.98
+      ],
+      "min_light_floor": 0.96,
+      "fog_rgb": [
+        0.28,
+        0.32,
+        0.4
+      ],
+      "fog_density": 0.2,
+      "fog_top": 0.6,
+      "fog_bottom": 0.55,
+      "particle_type": "cloud_wisp",
+      "particle_rgb": [
+        0.92,
+        0.94,
+        1.0
+      ],
+      "particle_count": 26,
+      "bloom_threshold": 0.74,
+      "bloom_intensity": 0.44,
+      "shadow_tint": [
+        0.9,
+        0.94,
+        1.06
+      ],
+      "highlight_tint": [
+        1.08,
+        1.04,
+        0.94
+      ],
+      "split_strength": 0.24,
+      "tilt_top": 0.34,
+      "tilt_bottom": 0.28,
+      "vignette": 0.16
+    },
+    "blood_sanctuary": {
+      "label": "血之圣域/最后洞窟（暗红炽热火星）",
+      "ambient_rgb": [
+        1.0,
+        1.0,
+        0.98
+      ],
+      "min_light_floor": 0.96,
+      "fog_rgb": [
+        0.24,
+        0.09,
+        0.1
+      ],
+      "fog_density": 0.24,
+      "fog_top": 0.55,
+      "fog_bottom": 0.85,
+      "particle_type": "ember_red",
+      "particle_rgb": [
+        1.0,
+        0.52,
+        0.28
+      ],
+      "particle_count": 36,
+      "bloom_threshold": 0.66,
+      "bloom_intensity": 0.54,
+      "shadow_tint": [
+        1.02,
+        0.86,
+        0.92
+      ],
+      "highlight_tint": [
+        1.14,
+        0.96,
+        0.82
+      ],
+      "split_strength": 0.32,
+      "tilt_top": 0.38,
+      "tilt_bottom": 0.32,
+      "vignette": 0.26
+    },
+    "memorial_warm": {
+      "label": "第 3 步纪念室（窗边暖阳+金色微尘）",
+      "ambient_rgb": [
+        1.02,
+        1.0,
+        0.96
+      ],
+      "min_light_floor": 0.96,
+      "fog_rgb": [
+        0.23,
+        0.17,
+        0.13
+      ],
+      "fog_density": 0.08,
+      "fog_top": 0.3,
+      "fog_bottom": 0.4,
+      "particle_type": "gold_dust",
+      "particle_rgb": [
+        1.0,
+        0.85,
+        0.58
+      ],
+      "particle_count": 18,
+      "bloom_threshold": 0.7,
+      "bloom_intensity": 0.42,
+      "shadow_tint": [
+        0.96,
+        0.92,
+        1.0
+      ],
+      "highlight_tint": [
+        1.14,
+        1.04,
+        0.86
+      ],
+      "split_strength": 0.26,
+      "tilt_top": 0.3,
+      "tilt_bottom": 0.28,
+      "vignette": 0.18
+    }
+  },
+  "stages": [
+    {
+      "stage_id": 0,
+      "file_name": "0",
+      "tileset": "0",
+      "bg": "bk0",
+      "zh_name": "Null",
+      "preset": "first_cave"
+    },
+    {
+      "stage_id": 1,
+      "file_name": "Pens1",
+      "tileset": "Pens",
+      "bg": "bkBlue",
+      "zh_name": "亚瑟的家",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 2,
+      "file_name": "Eggs",
+      "tileset": "Eggs",
+      "bg": "bkGreen",
+      "zh_name": "蛋之回廊",
+      "preset": "egg_corridor"
+    },
+    {
+      "stage_id": 3,
+      "file_name": "EggX",
+      "tileset": "EggX",
+      "bg": "bk0",
+      "zh_name": "蛋 No.00",
+      "preset": "egg_corridor"
+    },
+    {
+      "stage_id": 4,
+      "file_name": "Egg6",
+      "tileset": "EggIn",
+      "bg": "bk0",
+      "zh_name": "蛋 No.06",
+      "preset": "egg_corridor"
+    },
+    {
+      "stage_id": 5,
+      "file_name": "EggR",
+      "tileset": "Store",
+      "bg": "bk0",
+      "zh_name": "蛋之监视室",
+      "preset": "egg_corridor"
+    },
+    {
+      "stage_id": 6,
+      "file_name": "Weed",
+      "tileset": "Weed",
+      "bg": "bkBlue",
+      "zh_name": "草丛区",
+      "preset": "grasstown"
+    },
+    {
+      "stage_id": 7,
+      "file_name": "Santa",
+      "tileset": "Barr",
+      "bg": "bk0",
+      "zh_name": "桑塔的家",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 8,
+      "file_name": "Chako",
+      "tileset": "Barr",
+      "bg": "bkBlue",
+      "zh_name": "恰可的家",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 9,
+      "file_name": "MazeI",
+      "tileset": "Maze",
+      "bg": "bk0",
+      "zh_name": "迷宫Ｉ",
+      "preset": "labyrinth"
+    },
+    {
+      "stage_id": 10,
+      "file_name": "Sand",
+      "tileset": "Sand",
+      "bg": "bkGreen",
+      "zh_name": "砂区",
+      "preset": "sand_zone"
+    },
+    {
+      "stage_id": 11,
+      "file_name": "Mimi",
+      "tileset": "Mimi",
+      "bg": "bkBlue",
+      "zh_name": "咪咪卡村落",
+      "preset": "mimiga_village"
+    },
+    {
+      "stage_id": 12,
+      "file_name": "Cave",
+      "tileset": "Cave",
+      "bg": "bk0",
+      "zh_name": "最初的洞窟",
+      "preset": "first_cave"
+    },
+    {
+      "stage_id": 13,
+      "file_name": "Start",
+      "tileset": "Cave",
+      "bg": "bk0",
+      "zh_name": "开始地点",
+      "preset": "first_cave"
+    },
+    {
+      "stage_id": 14,
+      "file_name": "Barr",
+      "tileset": "Mimi",
+      "bg": "bk0",
+      "zh_name": "简便小屋",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 15,
+      "file_name": "Pool",
+      "tileset": "Mimi",
+      "bg": "bkBlue",
+      "zh_name": "蓄水池",
+      "preset": "mimiga_village"
+    },
+    {
+      "stage_id": 16,
+      "file_name": "Cemet",
+      "tileset": "Mimi",
+      "bg": "bk0",
+      "zh_name": "墓园",
+      "preset": "mimiga_village"
+    },
+    {
+      "stage_id": 17,
+      "file_name": "Plant",
+      "tileset": "Mimi",
+      "bg": "bkGreen",
+      "zh_name": "山下农场",
+      "preset": "mimiga_village"
+    },
+    {
+      "stage_id": 18,
+      "file_name": "Shelt",
+      "tileset": "Store",
+      "bg": "bk0",
+      "zh_name": "避难所",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 19,
+      "file_name": "Comu",
+      "tileset": "Pens",
+      "bg": "bkBlue",
+      "zh_name": "集会场",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 20,
+      "file_name": "MiBox",
+      "tileset": "Mimi",
+      "bg": "bk0",
+      "zh_name": "记录点",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 21,
+      "file_name": "EgEnd1",
+      "tileset": "Store",
+      "bg": "bk0",
+      "zh_name": "蛋之回廊的单人房",
+      "preset": "egg_corridor"
+    },
+    {
+      "stage_id": 22,
+      "file_name": "Cthu",
+      "tileset": "Store",
+      "bg": "bk0",
+      "zh_name": "克苏鲁的住处",
+      "preset": "egg_corridor"
+    },
+    {
+      "stage_id": 23,
+      "file_name": "Egg1",
+      "tileset": "EggIn",
+      "bg": "bk0",
+      "zh_name": "蛋 No.01",
+      "preset": "egg_corridor"
+    },
+    {
+      "stage_id": 24,
+      "file_name": "Pens2",
+      "tileset": "Pens",
+      "bg": "bkBlue",
+      "zh_name": "亚瑟的家",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 25,
+      "file_name": "Malco",
+      "tileset": "Barr",
+      "bg": "bkBlue",
+      "zh_name": "电源室",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 26,
+      "file_name": "WeedS",
+      "tileset": "Barr",
+      "bg": "bkBlue",
+      "zh_name": "记录点",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 27,
+      "file_name": "WeedD",
+      "tileset": "Store",
+      "bg": "bkBlue",
+      "zh_name": "处刑室",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 28,
+      "file_name": "Frog",
+      "tileset": "Weed",
+      "bg": "bkGreen",
+      "zh_name": "橡胶仓库",
+      "preset": "grasstown"
+    },
+    {
+      "stage_id": 29,
+      "file_name": "Curly",
+      "tileset": "Sand",
+      "bg": "bk0",
+      "zh_name": "砂区收容所",
+      "preset": "sand_zone"
+    },
+    {
+      "stage_id": 30,
+      "file_name": "WeedB",
+      "tileset": "Pens",
+      "bg": "bkBlue",
+      "zh_name": "草丛区的小屋",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 31,
+      "file_name": "Stream",
+      "tileset": "River",
+      "bg": "bkBlue",
+      "zh_name": "大动脉",
+      "preset": "waterway_core"
+    },
+    {
+      "stage_id": 32,
+      "file_name": "CurlyS",
+      "tileset": "Pens",
+      "bg": "bk0",
+      "zh_name": "小房间",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 33,
+      "file_name": "Jenka1",
+      "tileset": "Barr",
+      "bg": "bk0",
+      "zh_name": "珍卡的家",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 34,
+      "file_name": "Dark",
+      "tileset": "Sand",
+      "bg": "bkBlack",
+      "zh_name": "废屋",
+      "preset": "sand_zone"
+    },
+    {
+      "stage_id": 35,
+      "file_name": "Gard",
+      "tileset": "Gard",
+      "bg": "bkGard",
+      "zh_name": "砂区仓库",
+      "preset": "sand_zone"
+    },
+    {
+      "stage_id": 36,
+      "file_name": "Jenka2",
+      "tileset": "Barr",
+      "bg": "bk0",
+      "zh_name": "珍卡的家",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 37,
+      "file_name": "SandE",
+      "tileset": "Sand",
+      "bg": "bkGreen",
+      "zh_name": "砂区",
+      "preset": "sand_zone"
+    },
+    {
+      "stage_id": 38,
+      "file_name": "MazeH",
+      "tileset": "Maze",
+      "bg": "bk0",
+      "zh_name": "迷宫Ｈ",
+      "preset": "labyrinth"
+    },
+    {
+      "stage_id": 39,
+      "file_name": "MazeW",
+      "tileset": "Maze",
+      "bg": "bkMaze",
+      "zh_name": "迷宫Ｗ",
+      "preset": "labyrinth"
+    },
+    {
+      "stage_id": 40,
+      "file_name": "MazeO",
+      "tileset": "Maze",
+      "bg": "bk0",
+      "zh_name": "营地",
+      "preset": "labyrinth"
+    },
+    {
+      "stage_id": 41,
+      "file_name": "MazeD",
+      "tileset": "Maze",
+      "bg": "bk0",
+      "zh_name": "诊所遗迹",
+      "preset": "labyrinth"
+    },
+    {
+      "stage_id": 42,
+      "file_name": "MazeA",
+      "tileset": "Store",
+      "bg": "bk0",
+      "zh_name": "迷宫商店",
+      "preset": "labyrinth"
+    },
+    {
+      "stage_id": 43,
+      "file_name": "MazeB",
+      "tileset": "Maze",
+      "bg": "bkBlue",
+      "zh_name": "迷宫Ｂ",
+      "preset": "labyrinth"
+    },
+    {
+      "stage_id": 44,
+      "file_name": "MazeS",
+      "tileset": "Maze",
+      "bg": "bkGray",
+      "zh_name": "巨石之间",
+      "preset": "labyrinth"
+    },
+    {
+      "stage_id": 45,
+      "file_name": "MazeM",
+      "tileset": "Maze",
+      "bg": "bkRed",
+      "zh_name": "迷宫Ｍ",
+      "preset": "labyrinth"
+    },
+    {
+      "stage_id": 46,
+      "file_name": "Drain",
+      "tileset": "Cave",
+      "bg": "bkWater",
+      "zh_name": "阴暗处",
+      "preset": "waterway_core"
+    },
+    {
+      "stage_id": 47,
+      "file_name": "Almond",
+      "tileset": "Almond",
+      "bg": "bkWater",
+      "zh_name": "核心地带",
+      "preset": "waterway_core"
+    },
+    {
+      "stage_id": 48,
+      "file_name": "River",
+      "tileset": "River",
+      "bg": "bkGreen",
+      "zh_name": "水路",
+      "preset": "waterway_core"
+    },
+    {
+      "stage_id": 49,
+      "file_name": "Eggs2",
+      "tileset": "Eggs",
+      "bg": "bkGreen",
+      "zh_name": "蛋之回廊？",
+      "preset": "egg_corridor"
+    },
+    {
+      "stage_id": 50,
+      "file_name": "Cthu2",
+      "tileset": "Store",
+      "bg": "bk0",
+      "zh_name": "克苏鲁的住处？",
+      "preset": "egg_corridor"
+    },
+    {
+      "stage_id": 51,
+      "file_name": "EggR2",
+      "tileset": "Store",
+      "bg": "bk0",
+      "zh_name": "蛋之监视室？",
+      "preset": "egg_corridor"
+    },
+    {
+      "stage_id": 52,
+      "file_name": "EggX2",
+      "tileset": "EggX",
+      "bg": "bk0",
+      "zh_name": "蛋 No.00",
+      "preset": "egg_corridor"
+    },
+    {
+      "stage_id": 53,
+      "file_name": "Oside",
+      "tileset": "Oside",
+      "bg": "bkMoon",
+      "zh_name": "外壁",
+      "preset": "outer_wall"
+    },
+    {
+      "stage_id": 54,
+      "file_name": "EgEnd2",
+      "tileset": "Store",
+      "bg": "bk0",
+      "zh_name": "蛋之回廊的单人房",
+      "preset": "egg_corridor"
+    },
+    {
+      "stage_id": 55,
+      "file_name": "Itoh",
+      "tileset": "Store",
+      "bg": "bkBlue",
+      "zh_name": "仓库",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 56,
+      "file_name": "Cent",
+      "tileset": "Cent",
+      "bg": "bkGreen",
+      "zh_name": "大农场",
+      "preset": "plantation"
+    },
+    {
+      "stage_id": 57,
+      "file_name": "Jail1",
+      "tileset": "Jail",
+      "bg": "bk0",
+      "zh_name": "一号牢房",
+      "preset": "plantation"
+    },
+    {
+      "stage_id": 58,
+      "file_name": "Momo",
+      "tileset": "Jail",
+      "bg": "bk0",
+      "zh_name": "隐匿处",
+      "preset": "plantation"
+    },
+    {
+      "stage_id": 59,
+      "file_name": "lounge",
+      "tileset": "Jail",
+      "bg": "bk0",
+      "zh_name": "休息所",
+      "preset": "plantation"
+    },
+    {
+      "stage_id": 60,
+      "file_name": "CentW",
+      "tileset": "Store",
+      "bg": "bk0",
+      "zh_name": "传送室",
+      "preset": "plantation"
+    },
+    {
+      "stage_id": 61,
+      "file_name": "Jail2",
+      "tileset": "Store",
+      "bg": "bk0",
+      "zh_name": "二号牢房",
+      "preset": "plantation"
+    },
+    {
+      "stage_id": 62,
+      "file_name": "Blcny1",
+      "tileset": "White",
+      "bg": "bkFog",
+      "zh_name": "天台",
+      "preset": "balcony_sky"
+    },
+    {
+      "stage_id": 63,
+      "file_name": "Priso1",
+      "tileset": "Jail",
+      "bg": "bkGray",
+      "zh_name": "最后的洞窟",
+      "preset": "blood_sanctuary"
+    },
+    {
+      "stage_id": 64,
+      "file_name": "Ring1",
+      "tileset": "White",
+      "bg": "bkFog",
+      "zh_name": "王之玉座",
+      "preset": "balcony_sky"
+    },
+    {
+      "stage_id": 65,
+      "file_name": "Ring2",
+      "tileset": "White",
+      "bg": "bkFog",
+      "zh_name": "王之餐桌",
+      "preset": "balcony_sky"
+    },
+    {
+      "stage_id": 66,
+      "file_name": "Prefa1",
+      "tileset": "Pens",
+      "bg": "bk0",
+      "zh_name": "装配小屋",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 67,
+      "file_name": "Priso2",
+      "tileset": "Jail",
+      "bg": "bkGray",
+      "zh_name": "最后的洞窟·里",
+      "preset": "blood_sanctuary"
+    },
+    {
+      "stage_id": 68,
+      "file_name": "Ring3",
+      "tileset": "White",
+      "bg": "bk0",
+      "zh_name": "黑闇大厅",
+      "preset": "balcony_sky"
+    },
+    {
+      "stage_id": 69,
+      "file_name": "Little",
+      "tileset": "Pens",
+      "bg": "bkBlue",
+      "zh_name": "小小家庭",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 70,
+      "file_name": "Blcny2",
+      "tileset": "White",
+      "bg": "bkFog",
+      "zh_name": "天台",
+      "preset": "balcony_sky"
+    },
+    {
+      "stage_id": 71,
+      "file_name": "Fall",
+      "tileset": "Fall",
+      "bg": "bkFall",
+      "zh_name": "落下",
+      "preset": "balcony_sky"
+    },
+    {
+      "stage_id": 72,
+      "file_name": "Kings",
+      "tileset": "White",
+      "bg": "Bk0",
+      "zh_name": "u",
+      "preset": "balcony_sky"
+    },
+    {
+      "stage_id": 73,
+      "file_name": "Pixel",
+      "tileset": "Pens",
+      "bg": "bkBlue",
+      "zh_name": "水路的小屋",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 74,
+      "file_name": "e_Maze",
+      "tileset": "Maze",
+      "bg": "BkMaze",
+      "zh_name": "",
+      "preset": "labyrinth"
+    },
+    {
+      "stage_id": 75,
+      "file_name": "e_Jenk",
+      "tileset": "Barr",
+      "bg": "bk0",
+      "zh_name": "",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 76,
+      "file_name": "e_Malc",
+      "tileset": "Barr",
+      "bg": "BkBlue",
+      "zh_name": "",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 77,
+      "file_name": "e_Ceme",
+      "tileset": "Mimi",
+      "bg": "bk0",
+      "zh_name": "",
+      "preset": "mimiga_village"
+    },
+    {
+      "stage_id": 78,
+      "file_name": "e_Sky",
+      "tileset": "Fall",
+      "bg": "BkFall",
+      "zh_name": "",
+      "preset": "balcony_sky"
+    },
+    {
+      "stage_id": 79,
+      "file_name": "Prefa2",
+      "tileset": "Pens",
+      "bg": "bk0",
+      "zh_name": "装配小屋",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 80,
+      "file_name": "Hell1",
+      "tileset": "Hell",
+      "bg": "bkRed",
+      "zh_name": "圣域地下一阶",
+      "preset": "blood_sanctuary"
+    },
+    {
+      "stage_id": 81,
+      "file_name": "Hell2",
+      "tileset": "Hell",
+      "bg": "bkRed",
+      "zh_name": "圣域地下二阶",
+      "preset": "blood_sanctuary"
+    },
+    {
+      "stage_id": 82,
+      "file_name": "Hell3",
+      "tileset": "Hell",
+      "bg": "bkRed",
+      "zh_name": "圣域地下三阶",
+      "preset": "blood_sanctuary"
+    },
+    {
+      "stage_id": 83,
+      "file_name": "Mapi",
+      "tileset": "Cave",
+      "bg": "bk0",
+      "zh_name": "库房",
+      "preset": "first_cave"
+    },
+    {
+      "stage_id": 84,
+      "file_name": "Hell4",
+      "tileset": "Hell",
+      "bg": "bk0",
+      "zh_name": "通路？",
+      "preset": "blood_sanctuary"
+    },
+    {
+      "stage_id": 85,
+      "file_name": "Hell42",
+      "tileset": "Hell",
+      "bg": "bk0",
+      "zh_name": "通路？",
+      "preset": "blood_sanctuary"
+    },
+    {
+      "stage_id": 86,
+      "file_name": "Statue",
+      "tileset": "Hell",
+      "bg": "bkBlue",
+      "zh_name": "石像之间",
+      "preset": "blood_sanctuary"
+    },
+    {
+      "stage_id": 87,
+      "file_name": "Ballo1",
+      "tileset": "Hell",
+      "bg": "bkBlue",
+      "zh_name": "封印之间",
+      "preset": "blood_sanctuary"
+    },
+    {
+      "stage_id": 88,
+      "file_name": "Ostep",
+      "tileset": "White",
+      "bg": "bkFog",
+      "zh_name": "连结走道",
+      "preset": "balcony_sky"
+    },
+    {
+      "stage_id": 89,
+      "file_name": "e_Labo",
+      "tileset": "Labo",
+      "bg": "bk0",
+      "zh_name": "",
+      "preset": "indoor_warm"
+    },
+    {
+      "stage_id": 90,
+      "file_name": "Pole",
+      "tileset": "Cave",
+      "bg": "bk0",
+      "zh_name": "制枪者隐居处",
+      "preset": "first_cave"
+    },
+    {
+      "stage_id": 91,
+      "file_name": "Island",
+      "tileset": "0",
+      "bg": "bk0",
+      "zh_name": "",
+      "preset": "balcony_sky"
+    },
+    {
+      "stage_id": 92,
+      "file_name": "Ballo2",
+      "tileset": "Hell",
+      "bg": "bkBlue",
+      "zh_name": "封印之间",
+      "preset": "blood_sanctuary"
+    },
+    {
+      "stage_id": 93,
+      "file_name": "e_Blcn",
+      "tileset": "White",
+      "bg": "BkFog",
+      "zh_name": "",
+      "preset": "balcony_sky"
+    },
+    {
+      "stage_id": 94,
+      "file_name": "Clock",
+      "tileset": "Oside",
+      "bg": "bkMoon",
+      "zh_name": "时钟小屋",
+      "preset": "outer_wall"
+    },
+    {
+      "stage_id": 95,
+      "file_name": "Memorial",
+      "tileset": "Pens",
+      "bg": "bkBlue",
+      "zh_name": "纪念室",
+      "preset": "memorial_warm",
+      "note": "Step 3 Easter Egg Stage (stage.sect appended entry)"
+    }
+  ]
+}

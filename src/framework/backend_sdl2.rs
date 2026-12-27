@@ -547,6 +547,22 @@ impl SDL2EventLoop {
     }
 }
 
+
+#[cfg(target_os = "android")]
+fn get_display_density() -> GameResult<f32> {
+    unsafe {
+        use jni::objects::JObject;
+        use jni::JavaVM;
+
+        let vm_ptr = ndk_context::android_context().vm().cast();
+        let vm = JavaVM::from_raw(vm_ptr)?;
+        let vm_env = vm.attach_current_thread()?;
+        let class = vm_env.new_global_ref(JObject::from_raw(ndk_context::android_context().context().cast()))?;
+        let density = vm_env.get_field(class.as_obj(), "displayDensity", "F")?.f()?;
+        Ok(density)
+    }
+}
+
 #[cfg(target_os = "android")]
 fn get_insets() -> GameResult<(f32, f32, f32, f32)> {
     unsafe {
@@ -565,11 +581,7 @@ fn get_insets() -> GameResult<(f32, f32, f32, f32)> {
 
         vm_env.delete_local_ref(JObject::from_raw(field));
 
-        // The app always run in landscape mode, so the top and bottom cutouts are redundant
-        // and only waste part of the screen, causing UI elements to overlap.
-        elements[1] = 0;
-        elements[3] = 0;
-
+        // Keep all four edges so top cutouts / status bars and bottom gesture bars stay excluded.
         Ok((elements[0] as f32, elements[1] as f32, elements[2] as f32, elements[3] as f32))
     }
 }
@@ -753,6 +765,11 @@ impl BackendEventLoop for SDL2EventLoop {
                     }
                     Err(e) => {
                         log::error!("Failed to update insets: {}", e);
+                    }
+                }
+                if let Ok(density) = get_display_density() {
+                    if density > 0.1 && (ctx.viewport.display_density - density).abs() > 0.001 {
+                        ctx.viewport.display_density = density;
                     }
                 }
             }

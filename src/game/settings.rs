@@ -101,6 +101,10 @@ pub struct Settings {
     #[serde(default = "default_display")]
     pub window_display: WindowDisplay,
     pub hud_shock_off: bool,
+    #[serde(default = "default_true")]
+    pub hd2d_enabled: bool,
+    #[serde(default)]
+    pub hd2d_quality: crate::graphics::hd2d::Hd2dQuality,
 }
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
@@ -117,12 +121,16 @@ fn default_true() -> bool {
 
 #[inline(always)]
 fn current_version() -> u32 {
-    28
+    30
 }
 
 #[inline(always)]
 fn default_aspect_ratio() -> String {
-    "default".to_owned()
+    if cfg!(target_os = "android") {
+        "unrestricted".to_owned()
+    } else {
+        "default".to_owned()
+    }
 }
 
 #[inline(always)]
@@ -166,7 +174,7 @@ fn default_vol() -> f32 {
 
 #[inline(always)]
 fn default_locale() -> String {
-    "en".to_string()
+    "zh".to_string()
 }
 
 #[inline(always)]
@@ -423,6 +431,23 @@ impl Settings {
             self.hud_shock_off = false;
         }
 
+        if self.version == 28 {
+            self.version = 29;
+            #[cfg(target_os = "android")]
+            if self.aspect_ratio.eq_ignore_ascii_case("default") {
+                self.aspect_ratio = "unrestricted".to_owned();
+            }
+        }
+
+        if self.version == 29 {
+            self.version = 30;
+            #[cfg(target_os = "android")]
+            {
+                self.hd2d_enabled = true;
+                self.hd2d_quality = crate::graphics::hd2d::Hd2dQuality::High;
+            }
+        }
+
         if self.version != initial_version {
             log::info!("Upgraded configuration file from version {} to {}.", initial_version, self.version);
         }
@@ -554,6 +579,8 @@ impl Default for Settings {
             window_geometry: None,
             window_display: default_display(),
             hud_shock_off: false,
+            hd2d_enabled: true,
+            hd2d_quality: crate::graphics::hd2d::Hd2dQuality::High,
         }
     }
 }

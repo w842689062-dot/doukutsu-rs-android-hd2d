@@ -1785,7 +1785,7 @@ impl EngineConstants {
             animated_face_table: vec![AnimatedFace { face_id: 0, anim_id: 0, anim_frames: vec![(0, 0)] }],
             string_table: HashMap::new(),
             missile_flags: vec![200, 201, 202, 218, 550, 766, 880, 920, 1551],
-            base_locale: "en".to_owned(),
+            base_locale: "zh".to_owned(),
             locales: Vec::new(),
             gamepad: {
                 let mut holder = GamepadConsts {

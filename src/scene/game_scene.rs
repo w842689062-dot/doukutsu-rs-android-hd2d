@@ -321,6 +321,7 @@ impl GameScene {
         Ok(())
     }
 
+
     fn draw_black_bars(&self, state: &mut SharedGameState, ctx: &mut Context) -> GameResult {
         let (x, y) = self.frame.xy_interpolated(state.frame_time);
         let (x, y) = (x * state.scale, y * state.scale);
@@ -334,31 +335,73 @@ impl GameScene {
         let upper_side = -y - half_block;
         let lower_side = upper_side + level_height * state.scale;
 
-        if left_side > 0.0 {
-            let rect = Rect::new(0, 0, left_side as isize, canvas_h_scaled as isize);
-            graphics::draw_rect(ctx, rect, Color::from_rgb(0, 0, 0))?;
+        let matte = crate::graphics::hd2d::stage_frame_matte(self.stage_id);
+        let scale = state.scale.max(1.0);
+        let border = (1.5 * scale).round().max(1.0);
+        let shadow_span = (10.0 * scale).max(6.0);
+
+        let has_left = left_side > 0.5;
+        let has_right = right_side < canvas_w_scaled - 0.5;
+        let has_top = upper_side > 0.5;
+        let has_bottom = lower_side < canvas_h_scaled - 0.5;
+        if !(has_left || has_right || has_top || has_bottom) {
+            return Ok(());
         }
 
-        if right_side < canvas_w_scaled {
-            let rect = Rect::new(
-                right_side as isize,
-                0,
-                (state.canvas_size.0 * state.scale) as isize,
-                (state.canvas_size.1 * state.scale) as isize,
-            );
-            graphics::draw_rect(ctx, rect, Color::from_rgb(0, 0, 0))?;
+        graphics::set_blend_mode(ctx, crate::framework::graphics::BlendMode::Alpha)?;
+        let fill = Color::new(matte[0], matte[1], matte[2], 1.0);
+        if has_left {
+            graphics::draw_rect(ctx, Rect::new(0, 0, left_side as isize, canvas_h_scaled as isize), fill)?;
+        }
+        if has_right {
+            graphics::draw_rect(
+                ctx,
+                Rect::new(right_side as isize, 0, canvas_w_scaled as isize, canvas_h_scaled as isize),
+                fill,
+            )?;
+        }
+        if has_top {
+            graphics::draw_rect(ctx, Rect::new(0, 0, canvas_w_scaled as isize, upper_side as isize), fill)?;
+        }
+        if has_bottom {
+            graphics::draw_rect(
+                ctx,
+                Rect::new(0, lower_side as isize, canvas_w_scaled as isize, canvas_h_scaled as isize),
+                fill,
+            )?;
         }
 
-        if upper_side > 0.0 {
-            let rect = Rect::new(0, 0, canvas_w_scaled as isize, upper_side as isize);
-            graphics::draw_rect(ctx, rect, Color::from_rgb(0, 0, 0))?;
+        let shade = Color::new(0.0, 0.0, 0.0, 0.28);
+        if has_left {
+            let x0 = (left_side - border - shadow_span).max(0.0);
+            graphics::draw_rect(ctx, Rect::new(x0 as isize, 0, (left_side - border).max(0.0) as isize, canvas_h_scaled as isize), shade)?;
+        }
+        if has_right {
+            let x1 = (right_side + border + shadow_span).min(canvas_w_scaled);
+            graphics::draw_rect(ctx, Rect::new((right_side + border) as isize, 0, x1 as isize, canvas_h_scaled as isize), shade)?;
+        }
+        if has_top {
+            let y0 = (upper_side - border - shadow_span).max(0.0);
+            graphics::draw_rect(ctx, Rect::new(0, y0 as isize, canvas_w_scaled as isize, (upper_side - border).max(0.0) as isize), shade)?;
+        }
+        if has_bottom {
+            let y1 = (lower_side + border + shadow_span).min(canvas_h_scaled);
+            graphics::draw_rect(ctx, Rect::new(0, (lower_side + border) as isize, canvas_w_scaled as isize, y1 as isize), shade)?;
         }
 
-        if lower_side < canvas_h_scaled {
-            let rect = Rect::new(0, lower_side as isize, canvas_w_scaled as isize, canvas_h_scaled as isize);
-            graphics::draw_rect(ctx, rect, Color::from_rgb(0, 0, 0))?;
+        let trim = Color::new(0.22, 0.24, 0.28, 0.92);
+        if has_left {
+            graphics::draw_rect(ctx, Rect::new((left_side - border) as isize, 0, left_side as isize, canvas_h_scaled as isize), trim)?;
         }
-
+        if has_right {
+            graphics::draw_rect(ctx, Rect::new(right_side as isize, 0, (right_side + border) as isize, canvas_h_scaled as isize), trim)?;
+        }
+        if has_top {
+            graphics::draw_rect(ctx, Rect::new(0, (upper_side - border) as isize, canvas_w_scaled as isize, upper_side as isize), trim)?;
+        }
+        if has_bottom {
+            graphics::draw_rect(ctx, Rect::new(0, lower_side as isize, canvas_w_scaled as isize, (lower_side + border) as isize), trim)?;
+        }
         Ok(())
     }
 
@@ -1272,9 +1315,20 @@ impl Scene for GameScene {
         self.background.draw(state, ctx, &self.frame, stage_textures_ref, &self.stage)?;
         self.tilemap.draw(state, ctx, &self.frame, TileLayer::Background, stage_textures_ref, &self.stage)?;
         self.draw_npc_layer(state, ctx, NPCLayer::Background)?;
+        // Depth separation + directional cast shadows from solid map blocks,
+        // drawn onto the background BEFORE middleground/foreground architecture.
+        if state.is_hd2d_active() {
+            crate::graphics::hd2d::draw_depth_and_cast_shadows(
+                state,
+                ctx,
+                self.stage_id,
+                &self.stage,
+                &self.frame,
+            )?;
+        }
         self.tilemap.draw(state, ctx, &self.frame, TileLayer::Middleground, stage_textures_ref, &self.stage)?;
 
-        if state.settings.shader_effects && self.lighting_mode == LightingMode::BackgroundOnly {
+        if !state.is_hd2d_active() && state.settings.shader_effects && self.lighting_mode == LightingMode::BackgroundOnly {
             self.lights_2d.draw_light_map(state, ctx, self)?;
         }
 
@@ -1290,6 +1344,9 @@ impl Scene for GameScene {
 
         self.water_renderer.draw(state, ctx, &self.frame, WaterLayer::Back)?;
         self.tilemap.draw(state, ctx, &self.frame, TileLayer::Foreground, stage_textures_ref, &self.stage)?;
+        if state.is_hd2d_active() {
+            crate::graphics::hd2d::draw_block_rim_highlights(state, ctx, &self.stage, &self.frame)?;
+        }
         self.tilemap.draw(state, ctx, &self.frame, TileLayer::Snack, stage_textures_ref, &self.stage)?;
         self.water_renderer.draw(state, ctx, &self.frame, WaterLayer::Front)?;
 
@@ -1301,7 +1358,8 @@ impl Scene for GameScene {
         self.draw_npc_popup(state, ctx)?;
         self.draw_boss_popup(state, ctx)?;
 
-        if !state.control_flags.credits_running()
+        if !state.is_hd2d_active()
+            && !state.control_flags.credits_running()
             && state.settings.shader_effects
             && self.lighting_mode == LightingMode::Ambient
         {
@@ -1309,12 +1367,40 @@ impl Scene for GameScene {
         }
         self.flash.draw(state, ctx, &self.frame)?;
 
+        // Clean matte architectural frame for narrow stages, in every HD-2D mode.
         self.draw_black_bars(state, ctx)?;
+
+        // Draw HD-2D ambient environmental particles in scene space (before post-processing)
+        // and collect live point lights + stage biome preset for the GLES 3.0 HD-2D passes.
+        if state.is_hd2d_active() {
+            crate::graphics::hd2d::draw_ambient_particles(
+                state,
+                ctx,
+                self.stage_id,
+                &self.frame,
+                state.hd2d_time_sec,
+            )?;
+            state.hd2d_frame = crate::graphics::hd2d::collect_frame_params(
+                state,
+                self.stage_id,
+                &self.stage,
+                &self.frame,
+                &self.player1,
+                &self.npc_list,
+                &self.npc_token,
+                &self.bullet_manager,
+                state.hd2d_time_sec,
+            );
+        }
 
         if self.player1.control_mode == ControlMode::IronHead {
             graphics::set_clip_rect(ctx, None)?;
         }
 
+        Ok(())
+    }
+
+    fn draw_overlay(&self, state: &mut SharedGameState, ctx: &mut Context) -> GameResult {
         if self.inventory_dim > 0.0 {
             let rect = Rect::new(0, 0, state.screen_size.0 as isize + 1, state.screen_size.1 as isize + 1);
             let mut dim_color = state.constants.inventory_dim_color;

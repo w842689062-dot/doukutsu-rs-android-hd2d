@@ -10,6 +10,7 @@ use crate::scene::title_scene::TitleScene;
 
 use super::coop_menu::PlayerCountMenu;
 use super::settings_menu::SettingsMenu;
+use super::touch_customizer::{CustomizerOutcome, TouchCustomizer};
 
 #[derive(PartialEq, Eq, Copy, Clone)]
 #[repr(u8)]
@@ -18,6 +19,7 @@ enum CurrentMenu {
     PauseMenu,
     CoopMenu,
     SettingsMenu,
+    TouchCustomizer,
     ConfirmMenu,
 }
 
@@ -28,6 +30,8 @@ enum PauseMenuEntry {
     AddPlayer2,
     DropPlayer2,
     Settings,
+    CustomizeTouch,
+    Hd2dMode,
     Title,
     Quit,
 }
@@ -55,6 +59,7 @@ pub struct PauseMenu {
     is_paused: bool,
     current_menu: CurrentMenu,
     settings_menu: SettingsMenu,
+    touch_customizer: TouchCustomizer,
     coop_menu: PlayerCountMenu,
     controller: CombinedMenuController,
     pause_menu: Menu<PauseMenuEntry>,
@@ -71,6 +76,7 @@ impl PauseMenu {
             is_paused: false,
             current_menu: CurrentMenu::PauseMenu,
             settings_menu: SettingsMenu::new(),
+            touch_customizer: TouchCustomizer::new(),
             coop_menu: PlayerCountMenu::new(),
             controller: CombinedMenuController::new(),
             pause_menu: main,
@@ -93,6 +99,18 @@ impl PauseMenu {
         self.pause_menu.push_entry(
             PauseMenuEntry::Settings,
             MenuEntry::Active(state.loc.t("menus.pause_menu.options").to_owned()),
+        );
+        self.pause_menu.push_entry(
+            PauseMenuEntry::CustomizeTouch,
+            if state.settings.touch_controls {
+                MenuEntry::Active(state.loc.t("menus.pause_menu.customize_touch").to_owned())
+            } else {
+                MenuEntry::Hidden
+            },
+        );
+        self.pause_menu.push_entry(
+            PauseMenuEntry::Hd2dMode,
+            MenuEntry::Active(Self::hd2d_entry_label(state)),
         );
         self.pause_menu
             .push_entry(PauseMenuEntry::Title, MenuEntry::Active(state.loc.t("menus.pause_menu.title").to_owned()));
@@ -163,8 +181,25 @@ impl PauseMenu {
         }
     }
 
+    fn hd2d_entry_label(state: &SharedGameState) -> String {
+        let key = if !state.is_hd2d_active() {
+            "menus.pause_menu.hd2d_off"
+        } else {
+            match state.settings.hd2d_quality {
+                crate::graphics::hd2d::Hd2dQuality::High => "menus.pause_menu.hd2d_high",
+                crate::graphics::hd2d::Hd2dQuality::Medium => "menus.pause_menu.hd2d_medium",
+                crate::graphics::hd2d::Hd2dQuality::Off => "menus.pause_menu.hd2d_off",
+            }
+        };
+        state.loc.t(key).to_owned()
+    }
+
     pub fn pause(&mut self, state: &mut SharedGameState) {
         self.is_paused = true;
+        self.pause_menu.set_entry(
+            PauseMenuEntry::Hd2dMode,
+            MenuEntry::Active(Self::hd2d_entry_label(state)),
+        );
         state.sound_manager.play_sfx(5);
     }
 
@@ -221,6 +256,17 @@ impl PauseMenu {
                 MenuSelectionResult::Selected(PauseMenuEntry::Settings, _) => {
                     self.current_menu = CurrentMenu::SettingsMenu;
                 }
+                MenuSelectionResult::Selected(PauseMenuEntry::CustomizeTouch, _) => {
+                    self.touch_customizer.open(state);
+                    self.current_menu = CurrentMenu::TouchCustomizer;
+                }
+                MenuSelectionResult::Selected(PauseMenuEntry::Hd2dMode, _) => {
+                    state.cycle_hd2d_quality(ctx);
+                    self.pause_menu.set_entry(
+                        PauseMenuEntry::Hd2dMode,
+                        MenuEntry::Active(Self::hd2d_entry_label(state)),
+                    );
+                }
                 MenuSelectionResult::Selected(PauseMenuEntry::Title, _) => {
                     self.confirm_menu.set_entry(
                         ConfirmMenuEntry::Empty,
@@ -261,6 +307,19 @@ impl PauseMenu {
                     state,
                     ctx,
                 )?;
+            }
+            CurrentMenu::TouchCustomizer => {
+                match self.touch_customizer.tick(state, ctx)? {
+                    CustomizerOutcome::Continue => {}
+                    CustomizerOutcome::Saved => {
+                        self.current_menu = CurrentMenu::PauseMenu;
+                        self.tick = 0;
+                        self.is_paused = false;
+                    }
+                    CustomizerOutcome::Canceled => {
+                        self.current_menu = CurrentMenu::PauseMenu;
+                    }
+                }
             }
             CurrentMenu::ConfirmMenu => match self.confirm_menu.tick(&mut self.controller, state) {
                 MenuSelectionResult::Selected(ConfirmMenuEntry::Yes, _) => match self.pause_menu.selected {
@@ -308,6 +367,9 @@ impl PauseMenu {
                 }
                 CurrentMenu::SettingsMenu => {
                     self.settings_menu.draw(state, ctx)?;
+                }
+                CurrentMenu::TouchCustomizer => {
+                    self.touch_customizer.draw(state, ctx)?;
                 }
                 CurrentMenu::ConfirmMenu => {
                     graphics::set_clip_rect(ctx, Some(clip_rect))?;

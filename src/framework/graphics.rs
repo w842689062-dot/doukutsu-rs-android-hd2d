@@ -101,6 +101,23 @@ pub fn clear(ctx: &mut Context, color: Color) {
     }
 }
 
+pub fn set_hd2d_params(ctx: &mut Context, params: crate::graphics::hd2d::Hd2dFrameParams) {
+    if let Some(renderer) = &mut ctx.renderer {
+        renderer.set_hd2d_params(params);
+    }
+}
+
+pub fn prepare_overlay_pass(
+    ctx: &mut Context,
+    display_size: (f32, f32),
+    viewport_rect: Option<Rect<u32>>,
+) -> GameResult {
+    if let Some(renderer) = &mut ctx.renderer {
+        return renderer.prepare_overlay_pass(display_size, viewport_rect);
+    }
+    Err(GameError::RenderError("Rendering backend hasn't been initialized yet.".to_string()))
+}
+
 pub fn present(ctx: &mut Context) -> GameResult {
     let window_size = ctx.viewport.window_size;
     let viewport_rect = ctx.viewport.viewport_rect;
@@ -317,4 +334,18 @@ pub fn draw_indexed_primitives(
     }
 
     Err(GameError::RenderError("Rendering backend hasn't been initialized yet.".to_string()))
+}
+
+pub fn draw_cast_shadow_mask(
+    ctx: &mut Context,
+    vertices: &[crate::framework::backend::VertexData],
+    offsets: &[(f32, f32, f32)],
+    color: (u8, u8, u8),
+) -> GameResult {
+    if let Some(renderer) = &mut ctx.renderer {
+        return renderer.draw_cast_shadow_mask(vertices, offsets, color);
+    }
+    Err(crate::framework::error::GameError::RenderError(
+        "Rendering backend hasn't been initialized yet.".to_string(),
+    ))
 }

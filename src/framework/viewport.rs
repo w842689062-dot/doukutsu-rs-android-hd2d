@@ -56,6 +56,8 @@ pub struct Viewport {
     /// renders into the canvas framebuffer, not the viewport.
     pub scale: f32,
     pub effective_insets: (f32, f32, f32, f32),
+    /// Android DisplayMetrics.density (physical px per dp). 1.0 when unknown.
+    pub display_density: f32,
 
     // --- Configuration (written by the game) ---
     pub aspect: ResolvedAspect,
@@ -83,6 +85,7 @@ impl Viewport {
             display_scale: 2.0,
             scale: 2.0,
             effective_insets: (0.0, 0.0, 0.0, 0.0),
+            display_density: 1.0,
             aspect: ResolvedAspect::Unrestricted,
             scaling_mode: ScalingMode::Scaled,
             inset_mode: InsetMode::FillScreen,

@@ -1,0 +1,232 @@
+{
+  "name": "简体中文",
+  "font": "zh_font.fnt",
+  "font_scale": "1.0",
+  "encoding": "gbk",
+  "stage_encoding": "gbk",
+  "common": {
+    "name": "洞窟物语 HD-2D",
+    "back": "< 返回",
+    "yes": "是",
+    "no": "否",
+    "on": "开",
+    "off": "关"
+  },
+  "menus": {
+    "main_menu": {
+      "start": "开始游戏",
+      "challenges": "挑战模式",
+      "options": "设置",
+      "editor": "编辑器",
+      "jukebox": "音乐盒",
+      "quit": "退出"
+    },
+    "pause_menu": {
+      "resume": "继续游戏",
+      "retry": "重试",
+      "options": "设置",
+      "customize_touch": "触控布局自定义",
+      "hd2d_high": "HD-2D 画面：高",
+      "hd2d_medium": "HD-2D 画面：中",
+      "hd2d_off": "HD-2D 画面：关",
+      "title": "返回标题",
+      "title_confirm": "确定返回标题？",
+      "quit": "退出游戏",
+      "quit_confirm": "确定退出？",
+      "add_player2": "加入 2P",
+      "drop_player2": "移除 2P"
+    },
+    "save_menu": {
+      "new": "新建存档",
+      "delete_info": "按右键删除存档",
+      "delete_confirm": "确定删除？",
+      "invalid_save": "无效存档"
+    },
+    "difficulty_menu": {
+      "title": "选择难度",
+      "easy": "简单",
+      "normal": "普通",
+      "hard": "困难",
+      "difficulty_name": "难度：{difficulty}",
+      "unknown": "（未知）"
+    },
+    "coop_menu": {
+      "title": "选择玩家人数",
+      "one": "单人模式",
+      "two": "双人模式"
+    },
+    "skin_menu": {
+      "title": "选择 2P 外观",
+      "label": "外观："
+    },
+    "challenge_menu": {
+      "start": "开始",
+      "no_replay": "无录像",
+      "replay_best": "回放最佳",
+      "replay_last": "回放上次",
+      "delete_replay": "删除最佳录像"
+    },
+    "challenges_menu": {
+      "empty_mod_name": "无模组名称",
+      "empty_mod_description": "无简介"
+    },
+    "options_menu": {
+      "graphics": "画面...",
+      "graphics_menu": {
+        "window_mode": {
+          "entry": "显示模式：",
+          "windowed": "窗口",
+          "fullscreen": "全屏"
+        },
+        "lighting_effects": "光照效果：",
+        "weapon_light_cone": "武器光锥：",
+        "screen_shake": {
+          "entry": "画面震动：",
+          "full": "1x",
+          "half": "0.5x",
+          "off": "关闭"
+        },
+        "motion_interpolation": "运动插值：",
+        "subpixel_scrolling": "子像素滚动：",
+        "original_textures": "原版贴图：",
+        "seasonal_textures": "季节贴图：",
+        "renderer": "渲染器：",
+        "vsync_mode": {
+          "entry": "垂直同步：",
+          "uncapped": "不限帧",
+          "uncapped_desc": "关闭垂直同步。",
+          "vsync": "开启",
+          "vsync_desc": "开启垂直同步。",
+          "vrr_1x": "VRR 同步逻辑帧",
+          "vrr_1x_desc": "尽量每逻辑帧刷新 1 次。",
+          "vrr_auto": "VRR 自动倍频",
+          "vrr_auto_desc": "自动选择最佳刷新倍频。"
+        },
+        "aspect_ratio": {
+          "entry": "画面比例：",
+          "default": "默认",
+          "unrestricted": "自由",
+          "stretch": "拉伸"
+        },
+        "scaling_mode": {
+          "entry": "缩放模式：",
+          "integer": "整数倍",
+          "scaled": "平滑缩放"
+        },
+        "inset_mode": {
+          "entry": "刘海屏适配：",
+          "fill_screen": "铺满全屏",
+          "fit_safe_area": "适配安全区"
+        }
+      },
+      "sound": "音频...",
+      "sound_menu": {
+        "music_volume": "音乐音量",
+        "effects_volume": "音效音量",
+        "bgm_interpolation": {
+          "entry": "BGM 插值：",
+          "linear": "线性",
+          "linear_desc": "速度快，接近原版 Vista+ 听感",
+          "cosine": "余弦",
+          "cosine_desc": "余弦插值",
+          "cubic": "三次",
+          "cubic_desc": "三次插值",
+          "linear_lp": "线性+低通",
+          "linear_lp_desc": "较慢，接近原版 XP 听感",
+          "nearest": "最近邻",
+          "nearest_desc": "最快，颗粒感较强"
+        },
+        "soundtrack": "原声带：{soundtrack}"
+      },
+      "controls": "操作...",
+      "controls_menu": {
+        "display_touch_controls": "显示触控按键："
+      },
+      "language": "语言...",
+      "language_menu": {
+        "warnings": {
+          "different_type": "{icon} - 数据类型不同（存档可能不兼容）",
+          "no_data": "{icon} - 未找到该语言数据（仅翻译菜单）"
+        }
+      },
+      "behavior": "行为...",
+      "behavior_menu": {
+        "game_timing": {
+          "entry": "游戏帧率：",
+          "50tps": "50tps（原版）",
+          "60tps": "60tps（CS+）"
+        },
+        "pause_on_focus_loss": "失焦暂停：",
+        "cutscene_skip_method": {
+          "entry": "跳过过场：",
+          "hold": "长按跳过",
+          "fastforward": "快进",
+          "auto": "自动"
+        },
+        "discord_rpc": "Discord 状态：",
+        "allow_strafe": "允许平移锁定：",
+        "hud_shock_off": "关闭受击闪烁："
+      },
+      "links": "链接...",
+      "advanced": "高级...",
+      "advanced_menu": {
+        "open_user_data": "打开用户数据目录",
+        "open_game_data": "打开游戏数据目录",
+        "make_portable": "转为便携数据目录"
+      },
+      "portable_menu": {
+        "explanation": "将在本地创建用户数据目录并复制设置与存档。",
+        "restart_question": "是否重载游戏以使用新目录？",
+        "restart": "保存并返回标题",
+        "cancel": "取消"
+      }
+    },
+    "controls_menu": {
+      "select_player": {
+        "entry": "选择玩家：",
+        "player_1": "玩家 1",
+        "player_2": "玩家 2"
+      },
+      "controller": {
+        "entry": "控制器...",
+        "keyboard": "键盘",
+        "touch_controls_or_keyboard": "触控按键 / 键盘"
+      },
+      "rebind": "改键...",
+      "rebind_menu": {
+        "up": "上",
+        "down": "下",
+        "left": "左",
+        "right": "右",
+        "jump": "跳跃",
+        "shoot": "射击",
+        "prev_weapon": "上一武器",
+        "next_weapon": "下一武器",
+        "inventory": "物品栏",
+        "map": "地图系统",
+        "skip": "跳过",
+        "strafe": "平移",
+        "menu_ok": "确认",
+        "menu_back": "返回/取消"
+      },
+      "rebind_confirm_menu": {
+        "title": "请按下“{control}”对应按键",
+        "cancel": "（按 Esc 取消）",
+        "cancel_touch": "（按 Esc 或点击屏幕取消）"
+      },
+      "rumble": "震动反馈：",
+      "reset_confirm": "重置...",
+      "reset_confirm_menu_title": "重置所有按键？"
+    }
+  },
+  "soundtrack": {
+    "organya": "原版 Organya",
+    "remastered": "重制版",
+    "new": "新版",
+    "famitracks": "FC 芯片版",
+    "ridiculon": "Ridiculon"
+  },
+  "game": {
+    "cutscene_skip": "长按 {key} 跳过过场"
+  }
+}

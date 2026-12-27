@@ -58,7 +58,7 @@ android {
         manifestPlaceholders["documentsAuthority"] = documentsAuthorityValue
         buildConfigField("String", "DOCUMENTS_AUTHORITY", "\"$documentsAuthorityValue\"")
 
-        resValue("string", "app_name", "doukutsu-rs")
+        resValue("string", "app_name", "洞窟物语 HD-2D")
     }
 
     buildTypes {
@@ -82,12 +82,12 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
-            resValue("string", "app_name", "doukutsu-rs (debug)")
+            resValue("string", "app_name", "洞窟物语 HD-2D")
 
             isJniDebuggable = true
             ndk {
                 // ARM for testing on a physical device, and x86_64 for testing on the emulator
-                abiFilters.addAll(listOf("arm64-v8a", "x86_64"))
+                abiFilters.addAll(listOf("arm64-v8a", "armeabi-v7a"))
             }
 
             val applicationId = defaultConfig.applicationId!!

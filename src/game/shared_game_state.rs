@@ -29,6 +29,7 @@ use crate::graphics::bmfont::BMFont;
 use crate::graphics::texture_set::TextureSet;
 use crate::i18n::Locale;
 use crate::input::touch_controls::TouchControls;
+use crate::input::touch_layout::TouchLayoutCustom;
 use crate::mod_list::ModList;
 use crate::mod_requirements::ModRequirements;
 use crate::scene::game_scene::GameScene;
@@ -297,6 +298,9 @@ pub struct SharedGameState {
     pub teleporter_slots: Vec<(u16, u16)>,
     pub carets: Vec<Caret>,
     pub touch_controls: TouchControls,
+    pub touch_custom: TouchLayoutCustom,
+    pub hd2d_frame: crate::graphics::hd2d::Hd2dFrameParams,
+    pub hd2d_time_sec: f32,
     pub mod_path: Option<String>,
     pub mod_list: ModList,
     pub npc_table: NPCTable,
@@ -436,6 +440,9 @@ impl SharedGameState {
             teleporter_slots: Vec::with_capacity(8),
             carets: Vec::with_capacity(32),
             touch_controls: TouchControls::new(),
+            touch_custom: TouchLayoutCustom::load(ctx),
+            hd2d_frame: crate::graphics::hd2d::Hd2dFrameParams::default(),
+            hd2d_time_sec: 0.0,
             mod_path: None,
             mod_list,
             npc_table: NPCTable::new(),
@@ -475,6 +482,40 @@ impl SharedGameState {
             #[cfg(feature = "discord-rpc")]
             discord_rpc: DiscordRPC::new(discord_rpc_app_id),
         })
+    }
+
+    /// Returns true if the global HD-2D rendering pipeline is currently active.
+    #[inline]
+    pub fn is_hd2d_active(&self) -> bool {
+        self.settings.hd2d_enabled && self.settings.hd2d_quality.is_enabled()
+    }
+
+    /// Live toggle between HD-2D and Original Pixel mode (zero Profile.dat pollution).
+    /// Reusable by both the Pause Menu and Step 3's easter-egg mirror!
+    pub fn toggle_hd2d_mode(&mut self, ctx: &Context) -> bool {
+        if self.is_hd2d_active() {
+            self.settings.hd2d_enabled = false;
+        } else {
+            self.settings.hd2d_enabled = true;
+            if self.settings.hd2d_quality == crate::graphics::hd2d::Hd2dQuality::Off {
+                self.settings.hd2d_quality = crate::graphics::hd2d::Hd2dQuality::High;
+            }
+        }
+        let _ = self.settings.save(ctx);
+        self.is_hd2d_active()
+    }
+
+    /// Cycle HD-2D quality preset: High -> Medium -> Off -> High (persisted in settings.json).
+    pub fn cycle_hd2d_quality(&mut self, ctx: &Context) -> crate::graphics::hd2d::Hd2dQuality {
+        let next = if !self.settings.hd2d_enabled {
+            crate::graphics::hd2d::Hd2dQuality::High
+        } else {
+            self.settings.hd2d_quality.cycle()
+        };
+        self.settings.hd2d_quality = next;
+        self.settings.hd2d_enabled = next.is_enabled();
+        let _ = self.settings.save(ctx);
+        next
     }
 
     pub fn reload_stage_table(&mut self, ctx: &mut Context) -> GameResult {
@@ -687,9 +728,20 @@ impl SharedGameState {
         target_player: Option<TargetPlayer>,
     ) -> GameResult {
         if let Some(save_path) = self.get_save_filename(self.save_slot) {
-            if let Ok(data) = filesystem::open_options(ctx, save_path, OpenOptions::new().write(true).create(true)) {
-                let profile = GameProfile::dump(self, game_scene, target_player);
-                profile.write_save(data)?;
+            let profile = GameProfile::dump(self, game_scene, target_player);
+            let mut bytes = Vec::new();
+            profile.write_save(&mut bytes)?;
+
+            if let Some(physical) = filesystem::user_physical_path(ctx, &save_path) {
+                if let Err(e) = write_save_atomically(&physical, &bytes) {
+                    log::warn!("Atomic save failed for {:?}: {}", physical, e);
+                }
+            } else if let Ok(mut data) =
+                filesystem::open_options(ctx, &save_path, OpenOptions::new().write(true).create(true).truncate(true))
+            {
+                use std::io::Write;
+                data.write_all(&bytes)?;
+                data.flush()?;
             } else {
                 log::warn!("Cannot open save file.");
             }
@@ -964,4 +1016,28 @@ impl SharedGameState {
     pub fn tt(&self, key: &str, args: &[(&str, &str)]) -> String {
         return self.loc.tt(key, args);
     }
+}
+
+/// Write `bytes` to `path.tmp` in the same directory, sync, then rename over `path`.
+fn write_save_atomically(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+
+    let tmp = {
+        let mut tmp = path.as_os_str().to_os_string();
+        tmp.push(".tmp");
+        std::path::PathBuf::from(tmp)
+    };
+    {
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(bytes)?;
+        file.flush()?;
+        file.sync_all()?;
+    }
+    std::fs::rename(&tmp, path)?;
+    if let Some(parent) = path.parent() {
+        if let Ok(dir) = std::fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
+    }
+    Ok(())
 }

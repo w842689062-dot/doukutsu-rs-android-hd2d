@@ -247,6 +247,8 @@ pub trait BackendRenderer {
     /// Blit the canvas to the default framebuffer and leave the default FBO
     /// bound for post-canvas overlays (e.g. imgui). 
     /// Does not swap buffers or finalize the frame.
+    fn set_hd2d_params(&mut self, _params: crate::graphics::hd2d::Hd2dFrameParams) {}
+
     fn present(&mut self) -> GameResult;
 
     /// Swap buffers / present the completed frame. Must be called exactly
@@ -292,6 +294,17 @@ pub trait BackendRenderer {
     fn set_render_target(&mut self, texture: Option<&Box<dyn BackendTexture>>) -> GameResult;
 
     fn draw_rect(&mut self, rect: Rect, color: Color) -> GameResult;
+
+    /// Render solid-tile silhouettes into a cached shadow mask and composite
+    /// directional offset taps onto the current scene framebuffer.
+    fn draw_cast_shadow_mask(
+        &mut self,
+        _vertices: &[VertexData],
+        _offsets: &[(f32, f32, f32)],
+        _color: (u8, u8, u8),
+    ) -> GameResult {
+        Ok(())
+    }
 
     fn draw_outline_rect(&mut self, rect: Rect, line_width: usize, color: Color) -> GameResult;
 

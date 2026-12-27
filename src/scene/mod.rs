@@ -30,8 +30,14 @@ pub trait Scene: downcast::Any {
         Ok(())
     }
 
-    /// Called during frame rendering operation.
+    /// Called during frame rendering operation (world scene rendered into canvas FBO).
     fn draw(&self, _state: &mut SharedGameState, _ctx: &mut Context) -> GameResult {
+        Ok(())
+    }
+
+    /// Called AFTER graphics::present() (and HD-2D post-processing) on the window framebuffer,
+    /// so HUD, dialogue text boxes, menus, and touch controls stay 100% razor-sharp (QA P-9).
+    fn draw_overlay(&self, _state: &mut SharedGameState, _ctx: &mut Context) -> GameResult {
         Ok(())
     }
 
