@@ -63,3 +63,26 @@ $RECYCLE.BIN/
 *.log
 
 3rdparty/
+# Locally packed Cave Story data (copyrighted; never commit)
+drsandroid/app/src/main/assets/game_bundle.zip
+drsandroid/app/src/main/assets/*.zip
+*.apk
+*.aab
+*.idsig
+
+# Android / Gradle build output
+/target/
+drsandroid/build/
+drsandroid/app/build/
+drsandroid/app/.cxx/
+drsandroid/.gradle/
+.gradle/
+local.properties
+drsandroid/local.properties
+
+# Downloaded font sources (OFL font can be fetched separately)
+assets/fonts/ark-pixel/
+
+# Python bytecode
+__pycache__/
+*.pyc
