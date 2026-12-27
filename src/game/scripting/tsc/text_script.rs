@@ -1979,6 +1979,15 @@ impl TextScriptVM {
                 state.control_flags.set_ok_button_disabled(false);
                 exec_state = TextScriptExecutionState::Running(event, cursor.position() as u32);
             }
+            TSCOpCode::HDT => {
+                let off_event = read_cur_varint(&mut cursor)? as u16;
+                if state.toggle_hd2d_mode(ctx) {
+                    exec_state = TextScriptExecutionState::Running(event, cursor.position() as u32);
+                } else {
+                    state.textscript_vm.clear_text_box();
+                    exec_state = TextScriptExecutionState::Running(off_event, 0);
+                }
+            }
             TSCOpCode::ACH => {
                 // todo: any idea for any practical purpose of that opcode?
                 let idx = read_cur_varint(&mut cursor)?;

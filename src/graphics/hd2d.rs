@@ -17,7 +17,6 @@ use crate::game::stage::Stage;
 use crate::game::weapon::bullet::BulletManager;
 
 pub const HD2D_MAX_LIGHTS: usize = 32;
-pub const HD2D_MAX_SHADOWS: usize = 12;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Hd2dQuality {
@@ -123,6 +122,12 @@ pub struct NpcLightSpec {
     pub flicker_amp: f32,
     #[serde(default)]
     pub flicker_hz: f32,
+    /// When non-empty, this emitter only lights the listed stage ids.
+    #[serde(default)]
+    pub stage_filter: Vec<usize>,
+    /// Vertical offset in pixels (negative moves the light up).
+    #[serde(default)]
+    pub offset_y_px: f32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -257,8 +262,8 @@ pub struct Hd2dFrameParams {
     pub stage_uv_rect: [f32; 4],
     /// Deep matte biome frame RGB for narrow-stage margins.
     pub frame_rgb: [f32; 3],
-    /// Soft ground contact shadows: (uv_x, uv_y, radius_uv_y, strength).
-    pub shadows: Vec<[f32; 4]>,
+    /// True when the engine's 2D lightmap was composited into this frame's scene.
+    pub lightmap_active: bool,
     pub lights: Vec<Hd2dPointLight>,
 }
 
@@ -272,7 +277,7 @@ impl Default for Hd2dFrameParams {
             player_uv: [0.5, 0.5],
             stage_uv_rect: [0.0, 0.0, 1.0, 1.0],
             frame_rgb: [0.045, 0.050, 0.062],
-            shadows: Vec::new(),
+            lightmap_active: false,
             lights: Vec::new(),
         }
     }
@@ -311,106 +316,6 @@ fn caret_name(ctype: CaretType) -> Option<&'static str> {
     }
 }
 
-
-fn tile_attr_xy(stage: &Stage, tx: i32, ty: i32) -> u8 {
-    if tx < 0 || ty < 0 || tx >= stage.map.width as i32 || ty >= stage.map.height as i32 {
-        return 0;
-    }
-    let idx = ty as usize * stage.map.width as usize + tx as usize;
-    match stage.map.tiles.get(idx) {
-        Some(t) => stage.map.attrib.get(*t as usize).copied().unwrap_or(0),
-        None => 0,
-    }
-}
-
-fn is_full_ground(attr: u8) -> bool {
-    matches!(attr, 0x03 | 0x05 | 0x41 | 0x43 | 0x44 | 0x46 | 0x61 | 0x64)
-}
-
-fn is_platform_ground(attr: u8) -> bool {
-    attr == 0x4a
-}
-
-/// Floor-slope surface height in tile-local Y (0 top .. 1 bottom) at local X.
-fn floor_slope_surface_local_y(attr: u8, lx: f32) -> Option<f32> {
-    let x = lx.clamp(0.0, 1.0);
-    match attr {
-        0x5c | 0x7c => Some(x),
-        0x5d | 0x7d => Some(1.0 - x),
-        0x54 | 0x74 => Some(0.5 * x),
-        0x55 | 0x75 => Some(0.5 + 0.5 * x),
-        0x56 | 0x76 => Some(1.0 - 0.5 * x),
-        0x57 | 0x77 => Some(0.5 * (1.0 - x)),
-        _ => None,
-    }
-}
-
-fn is_ceiling_slope(attr: u8) -> bool {
-    matches!(attr, 0x50..=0x53 | 0x5a | 0x5b | 0x70..=0x73 | 0x7a | 0x7b)
-}
-
-/// Downward ray from the entity feet. Returns ground surface Y in world pixels.
-fn raycast_ground_y(stage: &Stage, world_x: f32, feet_y: f32, max_dist: f32) -> Option<f32> {
-    let tile = stage.map.tile_size.as_float().max(1.0);
-    let half = tile * 0.5;
-    let tx = ((world_x + half) / tile).floor() as i32;
-    let start_ty = ((feet_y + half) / tile).floor() as i32 - 1;
-    let end_ty = ((feet_y + max_dist + half) / tile).floor() as i32 + 1;
-    let tile_left = tx as f32 * tile - half;
-    let lx = ((world_x - tile_left) / tile).clamp(0.0, 1.0);
-
-    let mut best: Option<f32> = None;
-    for ty in start_ty..=end_ty {
-        let attr = tile_attr_xy(stage, tx, ty);
-        let top = ty as f32 * tile - half;
-        let surface = if is_full_ground(attr) || is_platform_ground(attr) || is_ceiling_slope(attr) {
-            Some(top)
-        } else if let Some(local_y) = floor_slope_surface_local_y(attr, lx) {
-            Some(top + local_y * tile)
-        } else {
-            None
-        };
-        if let Some(sy) = surface {
-            // Accept a surface at the feet (standing) or below, within range.
-            if sy >= feet_y - 3.0 && sy <= feet_y + max_dist {
-                best = Some(match best {
-                    Some(prev) if prev <= sy => prev,
-                    _ => sy,
-                });
-            }
-        }
-    }
-    best
-}
-
-fn grounded_contact_shadow(
-    stage: &Stage,
-    frame_x: f32,
-    frame_y: f32,
-    cw: f32,
-    ch: f32,
-    world_x: f32,
-    feet_y: f32,
-    base_radius_px: f32,
-    base_strength: f32,
-) -> Option<[f32; 4]> {
-    let ground_y = raycast_ground_y(stage, world_x, feet_y, 96.0)?;
-    let dz = (ground_y - feet_y).max(0.0);
-    if dz > 84.0 {
-        return None;
-    }
-    let t = (dz / 88.0).clamp(0.0, 1.0);
-    let radius_scale = 1.0 + (0.35 - 1.0) * t;
-    let fade = (1.0 - (dz / 84.0).clamp(0.0, 1.0)).powf(1.3);
-    let screen_x = world_x - frame_x;
-    let screen_y = ground_y - frame_y;
-    Some([
-        (screen_x / cw).clamp(0.0, 1.0),
-        (1.0 - screen_y / ch).clamp(0.0, 1.0),
-        ((base_radius_px * radius_scale) / ch).clamp(0.006, 0.10),
-        (base_strength * fade).clamp(0.0, 1.0),
-    ])
-}
 
 /// Collect live screen-space HD-2D frame parameters (stage biome preset, player UV, dynamic lights).
 pub fn collect_frame_params(
@@ -462,47 +367,6 @@ pub fn collect_frame_params(
 
     let frame_rgb = stage_frame_matte(stage_id);
 
-    // Grounded contact shadows: raycast down to the floor so a jump leaves the shadow on the ground.
-    let (frame_x, frame_y) = (fx, fy);
-    let mut shadows: Vec<[f32; 4]> = Vec::with_capacity(HD2D_MAX_SHADOWS);
-    if player1.cond.alive() && !player1.cond.hidden() {
-        let world_x = player1.x as f32 / 512.0;
-        let feet_y = (player1.y + player1.hit_bounds.bottom as i32) as f32 / 512.0;
-        if let Some(sh) = grounded_contact_shadow(
-            stage, frame_x, frame_y, cw, ch, world_x, feet_y, 11.0, 0.46,
-        ) {
-            shadows.push(sh);
-        }
-    }
-    for npc_cell in npc_list.iter() {
-        if shadows.len() >= HD2D_MAX_SHADOWS {
-            break;
-        }
-        let npc = npc_cell.borrow(npc_token);
-        if !npc.cond.alive() || npc.cond.hidden() {
-            continue;
-        }
-        // Skip tiny pickups/projectiles; focus on grounded character-sized NPCs
-        let h_px = (npc.display_bounds.bottom as f32) / 512.0;
-        if h_px < 6.0 || h_px > 48.0 {
-            continue;
-        }
-        let nx = interpolate_fix9_scale(npc.prev_x - frame.prev_x, npc.x - frame.x, state.frame_time);
-        let ny = interpolate_fix9_scale(npc.prev_y - frame.prev_y, npc.y - frame.y, state.frame_time);
-        if nx < -16.0 || nx > cw + 16.0 || ny < -16.0 || ny > ch + 16.0 {
-            continue;
-        }
-        let rad = ((npc.display_bounds.left.max(npc.display_bounds.right) as f32) / 512.0)
-            .clamp(8.0, 22.0);
-        let world_x = npc.x as f32 / 512.0;
-        let feet_y = (npc.y + npc.display_bounds.bottom as i32) as f32 / 512.0;
-        if let Some(sh) = grounded_contact_shadow(
-            stage, frame_x, frame_y, cw, ch, world_x, feet_y, rad, 0.38,
-        ) {
-            shadows.push(sh);
-        }
-    }
-
     let mut lights: Vec<Hd2dPointLight> = Vec::with_capacity(HD2D_MAX_LIGHTS + 8);
 
     // 1. Player follow light (always highest priority when player is visible)
@@ -553,6 +417,10 @@ pub fn collect_frame_params(
             continue;
         }
         if let Some(spec) = config.npc_lights.get(&npc.npc_type) {
+            if !spec.stage_filter.is_empty() && !spec.stage_filter.contains(&stage_id) {
+                continue;
+            }
+            let oy = (spec.offset_y_px * 512.0) as i32;
             let phase = (npc.id as f32) * 1.73205;
             let flicker = if spec.flicker_amp > 0.0 && spec.flicker_hz > 0.0 {
                 1.0 + (time_sec * std::f32::consts::TAU * spec.flicker_hz + phase).sin() * spec.flicker_amp
@@ -561,9 +429,9 @@ pub fn collect_frame_params(
             };
             push_world_light(
                 npc.prev_x,
-                npc.prev_y,
+                npc.prev_y + oy,
                 npc.x,
-                npc.y,
+                npc.y + oy,
                 spec.color_rgb,
                 spec.radius_px,
                 (spec.intensity * flicker).max(0.05),
@@ -628,7 +496,7 @@ pub fn collect_frame_params(
         player_uv,
         stage_uv_rect,
         frame_rgb,
-        shadows,
+        lightmap_active: false,
         lights,
     }
 }

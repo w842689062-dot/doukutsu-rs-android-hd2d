@@ -5,7 +5,7 @@ use crate::framework::context::Context;
 use crate::framework::error::GameResult;
 use crate::game::shared_game_state::SharedGameState;
 use crate::input::player_controller::PlayerController;
-use crate::input::touch_controls::TouchControlType;
+use crate::input::touch_controls::{TouchControlType, TouchControls};
 use crate::input::touch_layout::{self, CircleButton, TouchLayout, SLIDE_OUT};
 
 /// Touch player controller implementing touch-controls-spec v0.2.
@@ -308,57 +308,60 @@ impl TouchPlayerController {
     }
 }
 
-impl PlayerController for TouchPlayerController {
-    fn update(&mut self, state: &mut SharedGameState, ctx: &mut Context) -> GameResult {
-        match state.touch_controls.control_type {
+impl TouchPlayerController {
+    /// Resolve touch input for the current mode. Returns the haptic pulse length in ms, if any.
+    fn update_touch(&mut self, touch: &mut TouchControls, layout: &TouchLayout, canvas: (f32, f32)) -> Option<i32> {
+        let mut haptic = None;
+        match touch.control_type {
             TouchControlType::None => {
+                touch.claim_touches_for_dialog();
+                self.state.0 = 0;
                 self.held.clear();
                 self.dpad_captured = None;
                 self.dpad_sector = Dir::None;
-                state.touch_controls.pressed_visual = 0;
-                state.touch_controls.dpad_visual = 0;
+                touch.pressed_visual = 0;
+                touch.dpad_visual = 0;
                 self.prev_pressed_visual = 0;
                 self.prev_dpad_visual = 0;
             }
             TouchControlType::Dialog => {
+                touch.claim_touches_for_dialog();
+                self.state.0 = 0;
+                self.held.clear();
+                self.dpad_captured = None;
+                self.dpad_sector = Dir::None;
+                self.prev_pressed_visual = 0;
+                self.prev_dpad_visual = 0;
                 self.state.set_jump(
-                    state
-                        .touch_controls
-                        .point_in(Rect::new_size(
-                            0,
-                            state.canvas_size.1 as isize / 2,
-                            state.canvas_size.0 as isize,
-                            state.canvas_size.1 as isize / 2,
-                        ))
+                    touch
+                        .point_in(Rect::new_size(0, canvas.1 as isize / 2, canvas.0 as isize, canvas.1 as isize / 2))
                         .is_some(),
                 );
 
-                if state.touch_controls.points.len() > 1 && self.prev_touch_len != state.touch_controls.points.len() {
-                    self.prev_touch_len = state.touch_controls.points.len();
+                if touch.points.len() > 1 && self.prev_touch_len != touch.points.len() {
+                    self.prev_touch_len = touch.points.len();
                     self.old_state.set_jump(false);
                 }
 
-                let layout = touch_layout::compute(state, ctx);
                 let ff = layout.fast_forward;
-                let pressed = state.touch_controls.points.iter().any(|p| {
+                let pressed = touch.points.iter().any(|p| {
                     ff.contains(p.position.0 as f32, p.position.1 as f32, ff.hit_r)
                 });
                 self.state.set_inventory(pressed);
-                state.touch_controls.pressed_visual = if pressed { BIT_INV } else { 0 };
-                state.touch_controls.dpad_visual = 0;
+                touch.pressed_visual = if pressed { BIT_INV } else { 0 };
+                touch.dpad_visual = 0;
             }
             TouchControlType::Controls => {
-                let layout = touch_layout::compute(state, ctx);
                 self.state.0 = 0;
 
-                let points: Vec<(u64, f32, f32)> = state
-                    .touch_controls
+                let points: Vec<(u64, f32, f32)> = touch
                     .points
                     .iter()
+                    .filter(|p| !touch.is_ui_owned(p.touch_id))
                     .map(|p| (p.id, p.position.0 as f32, p.position.1 as f32))
                     .collect();
 
-                self.update_dpad(&layout, &points);
+                self.update_dpad(layout, &points);
 
                 let mut next_held: Vec<(u64, u16)> = Vec::new();
                 let mut bits = 0u16;
@@ -368,7 +371,10 @@ impl PlayerController for TouchPlayerController {
                         continue;
                     }
                     let prev = self.held.iter().find(|(hid, _)| hid == id).map(|(_, b)| *b).unwrap_or(0);
-                    let assigned = Self::assign_action_buttons(&layout, *x, *y, prev);
+                    let mut assigned = Self::assign_action_buttons(layout, *x, *y, prev);
+                    if touch.points.iter().any(|p| p.id == *id && touch.is_dialog_owned(p.touch_id)) {
+                        assigned &= !(BIT_PAUSE | BIT_INV | BIT_MAP);
+                    }
                     if assigned != 0 {
                         next_held.push((*id, assigned));
                         bits |= assigned;
@@ -395,27 +401,39 @@ impl PlayerController for TouchPlayerController {
                     Dir::DownLeft => 7,
                     Dir::DownRight => 8,
                 };
-                if state.touch_custom.haptic_enabled {
-                    let newly_pressed = bits & !self.prev_pressed_visual;
-                    if newly_pressed != 0 {
-                        touch_layout::trigger_touch_haptic(12);
-                    } else if dpad_vis != 0 && self.prev_dpad_visual == 0 {
-                        touch_layout::trigger_touch_haptic(10);
-                    }
+                let newly_pressed = bits & !self.prev_pressed_visual;
+                if newly_pressed != 0 {
+                    haptic = Some(12);
+                } else if dpad_vis != 0 && self.prev_dpad_visual == 0 {
+                    haptic = Some(10);
                 }
                 self.prev_pressed_visual = bits;
                 self.prev_dpad_visual = dpad_vis;
 
-                state.touch_controls.pressed_visual = bits;
-                state.touch_controls.dpad_visual = dpad_vis;
-                if !state.touch_controls.points.is_empty() {
-                    state.touch_controls.note_activity();
+                touch.pressed_visual = bits;
+                touch.dpad_visual = dpad_vis;
+                if !touch.points.is_empty() {
+                    touch.note_activity();
                 }
             }
         }
 
-        if !state.touch_controls.points.is_empty() {
-            state.touch_controls.note_activity();
+        if !touch.points.is_empty() {
+            touch.note_activity();
+        }
+
+        haptic
+    }
+}
+
+impl PlayerController for TouchPlayerController {
+    fn update(&mut self, state: &mut SharedGameState, ctx: &mut Context) -> GameResult {
+        let layout = touch_layout::compute(state, ctx);
+        let haptic = self.update_touch(&mut state.touch_controls, &layout, state.canvas_size);
+        if state.touch_custom.haptic_enabled {
+            if let Some(ms) = haptic {
+                touch_layout::trigger_touch_haptic(ms);
+            }
         }
 
         Ok(())
@@ -580,5 +598,119 @@ impl PlayerController for TouchPlayerController {
 
     fn set_rumble(&mut self, _low_freq: u16, _hi_freq: u16, _ticks: u32) {
         // we could probably vibrate the phone? do mobile games do that?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::touch_controls::{close_button_bounds, TouchEvent, TouchOverlay};
+
+    const CANVAS: (f32, f32) = (520.0, 240.0);
+
+    fn btn(cx: f32, cy: f32, r: f32) -> CircleButton {
+        CircleButton { cx, cy, visual_r: r, hit_r: r * 1.2 }
+    }
+
+    fn layout() -> TouchLayout {
+        // Pause sits directly under the overlay X close button, as on a phone.
+        let pause = btn(CANVAS.0 - 21.0, 21.0, 14.0);
+        let inventory = btn(CANVAS.0 - 61.0, 21.0, 14.0);
+        TouchLayout {
+            dpad: btn(60.0, 180.0, 36.0),
+            jump: btn(470.0, 190.0, 20.0),
+            shoot: btn(430.0, 170.0, 20.0),
+            prev_weapon: btn(430.0, 120.0, 14.0),
+            next_weapon: btn(470.0, 120.0, 14.0),
+            inventory,
+            map: btn(CANVAS.0 - 101.0, 21.0, 14.0),
+            pause,
+            fast_forward: inventory,
+            lx_per_dp: 0.6,
+            ly_per_dp: 0.6,
+        }
+    }
+
+    fn step(c: &mut TouchPlayerController, t: &mut TouchControls, l: &TouchLayout) {
+        c.update_touch(t, l, CANVAS);
+        c.update_trigger();
+    }
+
+    #[test]
+    fn overlay_close_x_does_not_leak_into_pause() {
+        let l = layout();
+        for overlay in [TouchOverlay::Modal, TouchOverlay::Inventory { dialog: false }] {
+            let mut t = TouchControls::new();
+            let mut c = TouchPlayerController::new();
+            t.apply_event(TouchEvent::Down { id: 0, x: l.pause.cx as f64, y: l.pause.cy as f64 });
+
+            t.control_type = overlay.restrict(TouchControlType::Controls);
+            assert!(t.control_type == TouchControlType::None);
+            t.claim_touches_for_ui();
+            step(&mut c, &mut t, &l);
+            assert!(!c.trigger_menu_pause());
+            assert_eq!(c.state.0, 0);
+
+            // The X consumes the click and the overlay closes while the finger is still down.
+            assert!(t.consume_click_in(close_button_bounds(CANVAS.0, 0.0, 0.0)));
+            assert!(!t.consume_click_in(close_button_bounds(CANVAS.0, 0.0, 0.0)));
+
+            t.control_type = TouchControlType::Controls;
+            for _ in 0..3 {
+                step(&mut c, &mut t, &l);
+                assert!(!c.trigger_menu_pause());
+                assert_eq!(c.state.0, 0);
+            }
+
+            // A fresh press afterwards still opens Pause.
+            t.apply_event(TouchEvent::Up { id: 0 });
+            step(&mut c, &mut t, &l);
+            t.apply_event(TouchEvent::Down { id: 0, x: l.pause.cx as f64, y: l.pause.cy as f64 });
+            step(&mut c, &mut t, &l);
+            assert!(c.trigger_menu_pause());
+        }
+    }
+
+    #[test]
+    fn consumed_click_alone_is_ignored_by_gameplay_buttons() {
+        let l = layout();
+        let mut t = TouchControls::new();
+        let mut c = TouchPlayerController::new();
+        t.apply_event(TouchEvent::Down { id: 1, x: l.jump.cx as f64, y: l.jump.cy as f64 });
+        assert!(t.consume_click_in(Rect::new_size(0, 0, CANVAS.0 as isize, CANVAS.1 as isize)));
+        t.control_type = TouchControlType::Controls;
+        step(&mut c, &mut t, &l);
+        assert_eq!(c.state.0, 0);
+    }
+
+    #[test]
+    fn dialog_and_none_modes_never_trigger_pause() {
+        let l = layout();
+        for mode in [TouchControlType::Dialog, TouchControlType::None] {
+            let mut t = TouchControls::new();
+            let mut c = TouchPlayerController::new();
+            t.control_type = TouchControlType::Controls;
+            t.apply_event(TouchEvent::Down { id: 2, x: l.pause.cx as f64, y: l.pause.cy as f64 });
+            step(&mut c, &mut t, &l);
+            assert!(c.trigger_menu_pause());
+
+            t.control_type = mode;
+            step(&mut c, &mut t, &l);
+            assert_eq!(c.state.0, 0);
+            assert!(!c.trigger_menu_pause());
+
+            t.control_type = TouchControlType::Controls;
+            step(&mut c, &mut t, &l);
+            assert!(!c.trigger_menu_pause());
+            assert!(!c.state.pause());
+        }
+    }
+
+    #[test]
+    fn inventory_item_dialog_keeps_dialog_touch() {
+        let overlay = TouchOverlay::Inventory { dialog: true };
+        assert!(overlay.restrict(TouchControlType::Dialog) == TouchControlType::Dialog);
+        assert!(overlay.restrict(TouchControlType::Controls) == TouchControlType::None);
+        assert!(TouchOverlay::None.restrict(TouchControlType::Controls) == TouchControlType::Controls);
     }
 }

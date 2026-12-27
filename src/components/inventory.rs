@@ -84,8 +84,7 @@ impl GameEntity<(&mut Context, &mut Player, &mut Inventory, &mut HUD)> for Inven
         (ctx, player, inventory, hud): (&mut Context, &mut Player, &mut Inventory, &mut HUD),
     ) -> GameResult<()> {
         let (off_left, off_top, off_right, _) = crate::framework::graphics::screen_insets_scaled(ctx, state.scale);
-        let mut slot_rect =
-            Rect::new_size(state.canvas_size.0 as isize - 34 - off_right as isize, 8 + off_top as isize, 26, 26);
+        let mut slot_rect = crate::input::touch_controls::close_button_bounds(state.canvas_size.0, off_top, off_right);
 
         state.touch_controls.control_type = TouchControlType::None;
 

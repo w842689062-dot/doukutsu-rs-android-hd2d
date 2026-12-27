@@ -47,7 +47,7 @@ use crate::game::stage::{BackgroundType, Stage, StageTexturePaths};
 use crate::game::weapon::bullet::BulletManager;
 use crate::game::weapon::WeaponType;
 use crate::graphics::font::{Font, Symbols};
-use crate::input::touch_controls::TouchControlType;
+use crate::input::touch_controls::{TouchControlType, TouchOverlay};
 use crate::menu::pause_menu::PauseMenu;
 use crate::scene::title_scene::TitleScene;
 use crate::scene::Scene;
@@ -405,6 +405,16 @@ impl GameScene {
         Ok(())
     }
 
+    /// Composite the 2D lightmap into the scene surface. When HD-2D is on, this
+    /// happens before post-processing, so HD-2D glow and bloom sit on top of it.
+    fn draw_light_map(&self, state: &mut SharedGameState, ctx: &mut Context) -> GameResult {
+        self.lights_2d.draw_light_map(state, ctx, self)?;
+        if state.is_hd2d_active() && state.lightmap_canvas.is_some() {
+            state.hd2d_frame.lightmap_active = true;
+        }
+        Ok(())
+    }
+
     fn set_ironhead_clip(&self, state: &mut SharedGameState, ctx: &mut Context) -> GameResult {
         let x_size = if !state.constants.is_switch { 320.0 } else { 426.0 };
         let clip_rect: Rect = Rect::new_size(
@@ -636,6 +646,25 @@ impl GameScene {
                     continue;
                 }
             }
+        }
+    }
+
+    /// Keep gameplay touch buttons out of overlay UIs and own their fingers until lifted.
+    fn isolate_overlay_touch(&mut self, state: &mut SharedGameState) {
+        let overlay = if self.pause_menu.is_paused()
+            || state.textscript_vm.mode == ScriptMode::StageSelect
+            || state.textscript_vm.state == TextScriptExecutionState::MapSystem
+        {
+            TouchOverlay::Modal
+        } else if state.textscript_vm.mode == ScriptMode::Inventory {
+            TouchOverlay::Inventory { dialog: !state.control_flags.control_enabled() }
+        } else {
+            TouchOverlay::None
+        };
+
+        if overlay != TouchOverlay::None {
+            state.touch_controls.control_type = overlay.restrict(state.touch_controls.control_type);
+            state.touch_controls.claim_touches_for_ui();
         }
     }
 
@@ -1093,6 +1122,7 @@ impl Scene for GameScene {
             state.player_count_modified_in_game = false;
         }
 
+        self.isolate_overlay_touch(state);
         self.player1.controller.update(state, ctx)?;
         self.player1.controller.update_trigger();
         self.player2.controller.update(state, ctx)?;
@@ -1125,6 +1155,7 @@ impl Scene for GameScene {
         }
 
         if self.pause_menu.is_paused() {
+            self.isolate_overlay_touch(state);
             self.pause_menu.tick(state, ctx)?;
             return Ok(());
         }
@@ -1234,6 +1265,8 @@ impl Scene for GameScene {
             state.super_quake_rumble_counter = 0;
         }
 
+        self.isolate_overlay_touch(state);
+
         Ok(())
     }
 
@@ -1328,8 +1361,24 @@ impl Scene for GameScene {
         }
         self.tilemap.draw(state, ctx, &self.frame, TileLayer::Middleground, stage_textures_ref, &self.stage)?;
 
-        if !state.is_hd2d_active() && state.settings.shader_effects && self.lighting_mode == LightingMode::BackgroundOnly {
-            self.lights_2d.draw_light_map(state, ctx, self)?;
+        // Collect live point lights + stage biome preset up front so the 2D lightmap
+        // and the GLES 3.0 HD-2D passes share the same light sources.
+        if state.is_hd2d_active() {
+            state.hd2d_frame = crate::graphics::hd2d::collect_frame_params(
+                state,
+                self.stage_id,
+                &self.stage,
+                &self.frame,
+                &self.player1,
+                &self.npc_list,
+                &self.npc_token,
+                &self.bullet_manager,
+                state.hd2d_time_sec,
+            );
+        }
+
+        if state.settings.shader_effects && self.lighting_mode == LightingMode::BackgroundOnly {
+            self.draw_light_map(state, ctx)?;
         }
 
         self.boss.draw(state, ctx, &self.frame)?;
@@ -1358,20 +1407,18 @@ impl Scene for GameScene {
         self.draw_npc_popup(state, ctx)?;
         self.draw_boss_popup(state, ctx)?;
 
-        if !state.is_hd2d_active()
-            && !state.control_flags.credits_running()
+        if !state.control_flags.credits_running()
             && state.settings.shader_effects
             && self.lighting_mode == LightingMode::Ambient
         {
-            self.lights_2d.draw_light_map(state, ctx, self)?;
+            self.draw_light_map(state, ctx)?;
         }
         self.flash.draw(state, ctx, &self.frame)?;
 
         // Clean matte architectural frame for narrow stages, in every HD-2D mode.
         self.draw_black_bars(state, ctx)?;
 
-        // Draw HD-2D ambient environmental particles in scene space (before post-processing)
-        // and collect live point lights + stage biome preset for the GLES 3.0 HD-2D passes.
+        // Draw HD-2D ambient environmental particles in scene space (before post-processing).
         if state.is_hd2d_active() {
             crate::graphics::hd2d::draw_ambient_particles(
                 state,
@@ -1380,17 +1427,6 @@ impl Scene for GameScene {
                 &self.frame,
                 state.hd2d_time_sec,
             )?;
-            state.hd2d_frame = crate::graphics::hd2d::collect_frame_params(
-                state,
-                self.stage_id,
-                &self.stage,
-                &self.frame,
-                &self.player1,
-                &self.npc_list,
-                &self.npc_token,
-                &self.bullet_manager,
-                state.hd2d_time_sec,
-            );
         }
 
         if self.player1.control_mode == ControlMode::IronHead {

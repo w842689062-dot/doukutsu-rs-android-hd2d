@@ -97,7 +97,7 @@ impl GameEntity<(&mut Context, &Player, &Player)> for StageSelect {
             }
 
             let (_, off_top, off_right, _) = crate::framework::graphics::screen_insets_scaled(ctx, state.scale);
-            slot_rect = Rect::new_size(state.canvas_size.0 as isize - 34 - off_right as isize, 8 + off_top as isize, 26, 26);
+            slot_rect = crate::input::touch_controls::close_button_bounds(state.canvas_size.0, off_top, off_right);
 
             if state.touch_controls.consume_click_in(slot_rect) {
                 state.sound_manager.play_sfx(5);

@@ -16,6 +16,38 @@ pub enum TouchControlType {
     Controls,
 }
 
+/// Overlay UI currently covering gameplay.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum TouchOverlay {
+    None,
+    /// Teleporter, map, or pause menu: gameplay touch buttons are fully disabled.
+    Modal,
+    /// Inventory: disabled unless an item script is running a dialog.
+    Inventory { dialog: bool },
+}
+
+impl TouchOverlay {
+    /// Restrict the touch mode so gameplay buttons can never be live under an overlay.
+    pub fn restrict(self, current: TouchControlType) -> TouchControlType {
+        match self {
+            TouchOverlay::None => current,
+            TouchOverlay::Modal => TouchControlType::None,
+            TouchOverlay::Inventory { dialog } => {
+                if dialog && current == TouchControlType::Dialog {
+                    TouchControlType::Dialog
+                } else {
+                    TouchControlType::None
+                }
+            }
+        }
+    }
+}
+
+/// Hit box of the top-right X close button shared by the teleporter and inventory.
+pub fn close_button_bounds(canvas_width: f32, off_top: f32, off_right: f32) -> Rect {
+    Rect::new_size(canvas_width as isize - 34 - off_right as isize, 8 + off_top as isize, 26, 26)
+}
+
 #[derive(Copy, Clone, Debug)]
 pub struct TouchPoint {
     pub id: u64,
@@ -48,6 +80,10 @@ pub struct TouchControls {
     pub interact_icon: bool,
     pub touch_id_counter: u64,
     pub clicks: Vec<TouchPoint>,
+    /// touch_ids owned by an overlay UI; they cannot press gameplay buttons until lifted.
+    ui_owned: Vec<u64>,
+    /// touch_ids carried over from a dialog; they cannot press Pause/Inventory/Map until lifted.
+    dialog_owned: Vec<u64>,
     /// Bitmask of pressed action buttons, written by the touch controller.
     pub pressed_visual: u16,
     /// 0 none, 1 L, 2 R, 3 U, 4 D, 5 UL, 6 UR, 7 DL, 8 DR.
@@ -65,6 +101,8 @@ impl TouchControls {
             interact_icon: false,
             touch_id_counter: 0,
             clicks: Vec::with_capacity(8),
+            ui_owned: Vec::with_capacity(8),
+            dialog_owned: Vec::with_capacity(8),
             pressed_visual: 0,
             dpad_visual: 0,
             last_activity: Instant::now(),
@@ -80,6 +118,8 @@ impl TouchControls {
     pub fn clear_touches(&mut self) {
         self.points.clear();
         self.clicks.clear();
+        self.ui_owned.clear();
+        self.dialog_owned.clear();
         self.pressed_visual = 0;
         self.dpad_visual = 0;
     }
@@ -119,6 +159,9 @@ impl TouchControls {
             TouchEvent::Up { id } => {
                 self.points.retain(|p| p.id != id);
                 self.clicks.retain(|p| p.id != id);
+                let points = &self.points;
+                self.ui_owned.retain(|t| points.iter().any(|p| p.touch_id == *t));
+                self.dialog_owned.retain(|t| points.iter().any(|p| p.touch_id == *t));
             }
         }
     }
@@ -127,12 +170,41 @@ impl TouchControls {
         self.clicks.retain(|p| p.touch_id != 0);
 
         if let Some(point) = self.clicks.iter_mut().find(|p| p.is_in(bounds)) {
+            let touch_id = point.touch_id;
             point.touch_id = 0;
+            if !self.ui_owned.contains(&touch_id) {
+                self.ui_owned.push(touch_id);
+            }
 
             return true;
         }
 
         false
+    }
+
+    /// Mark every finger currently down as owned by overlay UI until it is lifted.
+    pub fn claim_touches_for_ui(&mut self) {
+        for p in &self.points {
+            if !self.ui_owned.contains(&p.touch_id) {
+                self.ui_owned.push(p.touch_id);
+            }
+        }
+    }
+
+    pub fn is_ui_owned(&self, touch_id: u64) -> bool {
+        self.ui_owned.contains(&touch_id)
+    }
+
+    pub fn claim_touches_for_dialog(&mut self) {
+        for p in &self.points {
+            if !self.dialog_owned.contains(&p.touch_id) {
+                self.dialog_owned.push(p.touch_id);
+            }
+        }
+    }
+
+    pub fn is_dialog_owned(&self, touch_id: u64) -> bool {
+        self.dialog_owned.contains(&touch_id)
     }
 
     pub fn draw(

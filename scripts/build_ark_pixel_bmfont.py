@@ -5,6 +5,14 @@ Ark Pixel Font: https://github.com/TakWolf/ark-pixel-font (SIL Open Font License
 Download the 12px proportional TTF and point ARK_PIXEL_TTF at it, or place it at
 assets/fonts/ark-pixel/ark-pixel-12px-proportional-zh_hans.ttf.
 
+Ark Pixel lacks some common Simplified Chinese characters (窗, 摇, 然, 拖 ...).
+FreeType would silently render the hollow .notdef box for those, so every glyph is
+checked against the font cmap and missing ones are taken from Fusion Pixel 12px
+(https://github.com/TakWolf/fusion-pixel-font, SIL OFL-1.1), which shares Ark Pixel's
+metrics. Point FUSION_PIXEL_TTF at it, or place it at
+assets/fonts/fusion-pixel/fusion-pixel-12px-proportional-zh_hans.ttf.
+The build fails if any glyph would be missing, blank or a .notdef box.
+
 Outputs assets/fonts/zh_font.fnt and assets/fonts/zh_font_0.png.
 If a locally packed game_bundle.zip exists, it is updated and checked for missing glyphs.
 The prebuilt font in assets/fonts already covers ASCII, zh.json and GB2312 level-1.
@@ -13,13 +21,18 @@ import json
 import os
 import struct
 import zipfile
-from PIL import Image, ImageDraw, ImageFont
+from fontTools.ttLib import TTFont
+from PIL import Image, ImageFont
 
 # Paths are relative to the repository root so the script works from any checkout.
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FONT_PATH = os.environ.get(
     "ARK_PIXEL_TTF",
     os.path.join(REPO_ROOT, "assets", "fonts", "ark-pixel", "ark-pixel-12px-proportional-zh_hans.ttf"),
+)
+FALLBACK_FONT_PATH = os.environ.get(
+    "FUSION_PIXEL_TTF",
+    os.path.join(REPO_ROOT, "assets", "fonts", "fusion-pixel", "fusion-pixel-12px-proportional-zh_hans.ttf"),
 )
 # Optional: a locally packed bundle (or an extracted Cave Story folder is not supported here).
 # When present, characters used by the TSC scripts and stage names are checked for missing glyphs.
@@ -41,7 +54,7 @@ def decrypt_tsc(data: bytes) -> bytes:
     if not data:
         return b""
     mid = len(data) // 2
-    key = data[mid]
+    key = data[mid] or 7
     out = bytearray(len(data))
     for i, b in enumerate(data):
         out[i] = b if i == mid else (b - key) & 0xFF
@@ -66,12 +79,13 @@ def collect_required_chars():
                     for ch in text:
                         if ord(ch) >= 0x20:
                             tsc_chars.add(ch)
-                elif name == "Doukutsu.exe":
-                    exe = zf.read(name)
-                    base_off = 0x937B0
+                elif name == "data/stage.sect" or (name == "Doukutsu.exe" and "data/stage.sect" not in zf.namelist()):
                     stride = 0xC8
-                    for i in range(95):
-                        entry = exe[base_off + i * stride : base_off + (i + 1) * stride]
+                    table = zf.read(name)
+                    if name == "Doukutsu.exe":
+                        table = table[0x937B0 : 0x937B0 + 95 * stride]
+                    for i in range(len(table) // stride):
+                        entry = table[i * stride : (i + 1) * stride]
                         raw_name = entry[0xA5:0xC5].split(b"\x00", 1)[0]
                         title = raw_name.decode("gbk", errors="strict")
                         stage_count += 1
@@ -98,6 +112,8 @@ def collect_required_chars():
                 walk(val)
 
     walk(zh_data)
+    # Hard-coded touch UI labels (src/input/touch_layout.rs, src/menu/touch_customizer.rs).
+    walk("方向跳跃射击上武下武背包地图暂停震动：开关重置取消保存拖动按键调整位置已选大小透明")
 
     # Extra coverage: ASCII + common punctuation + GB2312 level-1 (3755 chars)
     extra = set(chr(c) for c in range(0x20, 0x7F))
@@ -124,8 +140,22 @@ def collect_required_chars():
     }
 
 
+class FontSource:
+    def __init__(self, path):
+        if not os.path.isfile(path):
+            raise SystemExit(f"error: font not found: {path}")
+        self.font = ImageFont.truetype(path, FONT_SIZE)
+        self.cmap = TTFont(path).getBestCmap()
+        nd = self.font.getmask(chr(0x10FFFF), mode="1")
+        self.notdef = (nd.size, bytes(nd))
+
+    def has(self, ch):
+        return ord(ch) in self.cmap
+
+
 def render_bmfont(all_chars):
-    font = ImageFont.truetype(FONT_PATH, FONT_SIZE)
+    sources = [FontSource(FONT_PATH), FontSource(FALLBACK_FONT_PATH)]
+    fallback_used = []
     pages = []
     cur_img = Image.new("RGBA", (ATLAS_SIZE, ATLAS_SIZE), (255, 255, 255, 0))
     cur_x = PAD
@@ -138,6 +168,12 @@ def render_bmfont(all_chars):
 
     for ch in all_chars:
         code = ord(ch)
+        source = next((s for s in sources if s.has(ch)), None)
+        if source is None:
+            raise SystemExit(f"error: no source font contains {ch!r} (U+{code:04X})")
+        if source is not sources[0]:
+            fallback_used.append(ch)
+        font = source.font
         # Advance width from font
         adv = int(round(font.getlength(ch)))
         if ch == " ":
@@ -153,6 +189,11 @@ def render_bmfont(all_chars):
                 continue
             skipped.append(ch)
             continue
+
+        if (mask.size, bytes(mask)) == source.notdef:
+            raise SystemExit(f"error: {ch!r} (U+{code:04X}) rendered as the .notdef box")
+        if not any(bytes(mask)):
+            raise SystemExit(f"error: {ch!r} (U+{code:04X}) rendered blank")
 
         left, top, right, bottom = bbox
         gw, gh = mask.size
@@ -190,6 +231,7 @@ def render_bmfont(all_chars):
             row_h = gh
 
     pages.append(cur_img)
+    print(f"Fallback glyphs from Fusion Pixel 12px: {len(fallback_used)} {''.join(fallback_used)}")
     return pages, glyph_records, skipped
 
 
@@ -205,7 +247,7 @@ def write_bmf_v3(fnt_path, pages, glyph_records):
             os.remove(stale)
 
     # Block 1: Info
-    font_name = b"ArkPixel12ZhHans\x00"
+    font_name = b"ArkFusionPixel12ZhHans\x00"
     info_body = struct.pack("<hBBBBHBBBBBB", FONT_SIZE, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0) + font_name
     # Wait: BMFont v3 info block is 14 bytes + fontName
     info_body = struct.pack("<hBBHBBBBBBBB", FONT_SIZE, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0) + font_name
@@ -245,6 +287,7 @@ def update_bundle_zip(page_names):
         for pname in page_names:
             zout.write(os.path.join(OUT_DIR, pname), f"data/{pname}")
     os.replace(tmp_zip, BUNDLE_ZIP)
+    return True
 
 
 def main():
@@ -266,6 +309,9 @@ def main():
     print(f"TSC files checked: {info['tsc_count']}, unique chars: {len(info['tsc_chars'])}, missing: {len(miss_tsc)} {miss_tsc[:10]}")
     print(f"Stage names checked: {info['stage_count']}, unique chars: {len(info['stage_chars'])}, missing: {len(miss_stage)} {miss_stage[:10]}")
     print(f"zh.json unique chars: {len(info['json_chars'])}, missing: {len(miss_json)} {miss_json[:10]}")
+
+    if miss_tsc or miss_stage or miss_json:
+        raise SystemExit("error: required glyphs are missing")
 
     # Verify pixel alpha is strictly 0 or 255 (1-bit crisp)
     alphas = set()

@@ -265,6 +265,9 @@ pub enum TSCOpCode {
     /// <FRE related to player 2?
     FR2,
     // ---- Custom opcodes, for use by modders ----
+    /// <HDTxxxx, Toggles between HD-2D and Original Pixel rendering.
+    /// Continues if HD-2D is now active; jumps to event xxxx if now Original.
+    HDT,
 }
 
 #[derive(FromPrimitive, PartialEq, Copy, Clone)]

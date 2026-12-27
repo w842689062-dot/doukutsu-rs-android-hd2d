@@ -18,6 +18,7 @@ pub struct VanillaExtractor {
     exe_buffer: Vec<u8>,
     data_base_dir: String,
     root: PathBuf,
+    keep_stage_table: bool,
 }
 
 const VANILLA_STAGE_COUNT: u32 = 95;
@@ -65,7 +66,8 @@ impl VanillaExtractor {
 
         log::info!("Found vanilla game executable, attempting to extract resources.");
 
-        if filesystem::exists(ctx, "/stage.sect") {
+        let keep_stage_table = filesystem::exists(ctx, "/stage.sect");
+        if keep_stage_table && root.join(&data_base_dir).join("Org").is_dir() {
             log::info!("Vanilla resources are already extracted, not proceeding.");
             return None;
         }
@@ -83,7 +85,7 @@ impl VanillaExtractor {
             return None;
         }
 
-        Some(Self { exe_buffer, data_base_dir, root })
+        Some(Self { exe_buffer, data_base_dir, root, keep_stage_table })
     }
 
     pub fn extract_data(&self) -> GameResult {
@@ -96,7 +98,11 @@ impl VanillaExtractor {
 
         self.extract_organya(&parser)?;
         self.extract_bitmaps(&parser)?;
-        self.extract_stage_table(&parser)?;
+        if self.keep_stage_table {
+            log::info!("Keeping pre-supplied stage.sect.");
+        } else {
+            self.extract_stage_table(&parser)?;
+        }
 
         Ok(())
     }

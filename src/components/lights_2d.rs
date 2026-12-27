@@ -155,6 +155,38 @@ impl Lights2D {
         }
     }
 
+    /// Feed the HD-2D point lights into the 2D lightmap so every HD-2D emitter
+    /// (save disks, the Memorial Room window light, ...) opens its own pool of light.
+    fn draw_hd2d_lights(
+        &self,
+        lights: &[crate::graphics::hd2d::Hd2dPointLight],
+        (cw, ch): (f32, f32),
+        game_scene: &GameScene,
+        batch: &mut Box<dyn SpriteBatch>,
+    ) {
+        let tint = |c: [f32; 3], level: f32| {
+            let ch8 = |v: f32| (v.clamp(0.0, 1.0) * level).clamp(0.0, 255.0) as u8;
+            (ch8(c[0]), ch8(c[1]), ch8(c[2]))
+        };
+
+        for light in lights.iter() {
+            let x = light.uv[0] * cw;
+            let y = (1.0 - light.uv[1]) * ch;
+            if light.priority >= 1000.0 {
+                // Player: a soft halo, wider when there is no weapon light at all.
+                let armed = game_scene.inventory_player1.get_current_weapon().is_some();
+                let (size, level) = if armed { (2.6, 70.0) } else { (4.0, 120.0) };
+                self.draw_light(x, y, size, tint(light.color, level), batch);
+                continue;
+            }
+            let radius_px = light.radius_uv_y * ch;
+            // The 64px spot texture fades out at roughly 28px per unit of size.
+            let size = (radius_px * 1.25 / 28.0).clamp(0.6, 4.5);
+            let level = (light.intensity * 260.0).clamp(30.0, 130.0);
+            self.draw_light(x, y, size, tint(light.color, level), batch);
+        }
+    }
+
     pub fn draw_light_map(&self, state: &mut SharedGameState, ctx: &mut Context, game_scene: &GameScene) -> GameResult {
         {
             let maybe_canvas = state.lightmap_canvas.as_ref();
@@ -168,7 +200,14 @@ impl Lights2D {
 
         graphics::set_blend_mode(ctx, BlendMode::Add)?;
 
-        graphics::clear(ctx, Color::from_rgb(100, 100, 110));
+        let hd2d = state.is_hd2d_active() && state.hd2d_frame.active;
+        if hd2d {
+            // Slightly raised ambient floor so the lightmap and the HD-2D depth scrim
+            // do not stack into an overly dark scene.
+            graphics::clear(ctx, Color::from_rgb(120, 118, 130));
+        } else {
+            graphics::clear(ctx, Color::from_rgb(100, 100, 110));
+        }
 
         for npc in game_scene.npc_list.iter_alive(&game_scene.npc_token) {
             if npc.x < (game_scene.frame.x - 128 * 0x200 - npc.display_bounds.width() as i32 * 0x200)
@@ -812,6 +851,10 @@ impl Lights2D {
                     }
                     _ => {}
                 }
+            }
+
+            if hd2d {
+                self.draw_hd2d_lights(&state.hd2d_frame.lights, state.canvas_size, game_scene, batch);
             }
 
             batch.draw_filtered(FilterMode::Linear, ctx)?;

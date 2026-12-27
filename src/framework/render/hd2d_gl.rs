@@ -1,7 +1,7 @@
 use glow::HasContext;
 use glow::PixelUnpackData;
 
-use crate::graphics::hd2d::{HD2D_MAX_LIGHTS, HD2D_MAX_SHADOWS, Hd2dFrameParams, Hd2dQuality};
+use crate::graphics::hd2d::{HD2D_MAX_LIGHTS, Hd2dFrameParams, Hd2dQuality};
 
 struct OffscreenTarget {
     fbo: glow::Framebuffer,
@@ -262,7 +262,7 @@ impl Hd2dGlPipeline {
         gl.disable(glow::DEPTH_TEST);
         gl.bind_vertex_array(Some(self.vao));
 
-        // Pass 1: sharp pixels + dynamic lights + subtle contact shadows + cave fog.
+        // Pass 1: sharp pixels + dynamic lights + cave fog.
         // Narrow-stage margins are already a clean matte frame in the scene texture.
         gl.bind_framebuffer(glow::FRAMEBUFFER, Some(pool.post_a.fbo));
         gl.viewport(0, 0, pool.post_a.width as i32, pool.post_a.height as i32);
@@ -299,22 +299,12 @@ impl Hd2dGlPipeline {
             gl.uniform_3_f32(Some(&loc), preset.fog_density, preset.fog_top, preset.fog_bottom);
         }
         if let Some(loc) = gl.get_uniform_location(self.pass1_light_fog.id, "u_light_scale") {
-            gl.uniform_1_f32(Some(&loc), if is_high { 1.0 } else { 0.72 });
-        }
-
-        let shadow_count = params.shadows.len().min(HD2D_MAX_SHADOWS);
-        let mut shadow_arr = [0.0f32; HD2D_MAX_SHADOWS * 4];
-        for (i, s) in params.shadows.iter().take(shadow_count).enumerate() {
-            shadow_arr[i * 4] = s[0];
-            shadow_arr[i * 4 + 1] = s[1];
-            shadow_arr[i * 4 + 2] = s[2];
-            shadow_arr[i * 4 + 3] = s[3] * 0.72;
-        }
-        if let Some(loc) = gl.get_uniform_location(self.pass1_light_fog.id, "u_shadow_count") {
-            gl.uniform_1_i32(Some(&loc), shadow_count as i32);
-        }
-        if let Some(loc) = gl.get_uniform_location(self.pass1_light_fog.id, "u_shadows") {
-            gl.uniform_4_f32_slice(Some(&loc), &shadow_arr);
+            let mut light_scale = if is_high { 1.0 } else { 0.72 };
+            if params.lightmap_active {
+                // Lift the warm glow a little over the darkened 2D lightmap.
+                light_scale *= 1.2;
+            }
+            gl.uniform_1_f32(Some(&loc), light_scale);
         }
 
         let light_count = params.lights.len().min(HD2D_MAX_LIGHTS);
@@ -351,7 +341,7 @@ impl Hd2dGlPipeline {
             gl.uniform_1_i32(Some(&loc), 0);
         }
         if let Some(loc) = gl.get_uniform_location(self.pass2_bloom_extract.id, "u_threshold") {
-            gl.uniform_1_f32(Some(&loc), 0.90);
+            gl.uniform_1_f32(Some(&loc), if params.lightmap_active { 0.82 } else { 0.90 });
         }
         gl.draw_arrays(glow::TRIANGLES, 0, 3);
 
@@ -475,9 +465,6 @@ uniform vec3 u_fog_rgb;
 uniform vec3 u_fog_params;
 uniform float u_light_scale;
 
-uniform int u_shadow_count;
-uniform vec4 u_shadows[12];
-
 uniform int u_light_count;
 uniform vec4 u_light_pos_rad[32];
 uniform vec4 u_light_col_int[32];
@@ -522,24 +509,8 @@ void main() {
         }
     }
 
-    float contactShadow = 1.0;
-    for (int i = 0; i < 12; i++) {
-        if (i >= u_shadow_count) {
-            break;
-        }
-        vec4 sh = u_shadows[i];
-        vec2 d = v_uv - sh.xy;
-        d.x *= u_aspect * 0.62;
-        d.y *= 1.85;
-        float dn = length(d) / max(sh.z, 0.01);
-        if (dn < 1.0) {
-            float s = (1.0 - dn * dn);
-            contactShadow *= (1.0 - sh.w * s * s);
-        }
-    }
-
     // Base exposure stays at ~1.0 so foreground pixels match original Cave Story brightness.
-    vec3 base = scene.rgb * max(u_ambient_rgb, vec3(u_min_light_floor)) * contactShadow;
+    vec3 base = scene.rgb * max(u_ambient_rgb, vec3(u_min_light_floor));
     // Screen-like, energy-conserving glow: lifts dark areas, never blows bright sprites to white.
     vec3 lit = base + glow * (vec3(1.0) - base * 0.65);
     lit = clamp(lit, vec3(0.0), vec3(1.35));

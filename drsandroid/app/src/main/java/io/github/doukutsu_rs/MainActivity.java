@@ -19,7 +19,7 @@ import java.util.zip.ZipInputStream;
 public class MainActivity extends AppCompatActivity {
     private static final String TAG = "DoukutsuBundle";
     private static final String BUNDLE_ASSET = "game_bundle.zip";
-    private static final String BUNDLE_MARKER = ".bundle_zh_step25_v1";
+    private static final String BUNDLE_MARKER = ".bundle_zh_step3_v2";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {

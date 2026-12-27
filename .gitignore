@@ -82,6 +82,7 @@ drsandroid/local.properties
 
 # Downloaded font sources (OFL font can be fetched separately)
 assets/fonts/ark-pixel/
+assets/fonts/fusion-pixel/
 
 # Python bytecode
 __pycache__/

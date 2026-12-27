@@ -291,8 +291,9 @@
         0.85,
         0.63
       ],
-      "radius_px": 110,
-      "intensity": 0.48,
+      "radius_px": 84,
+      "intensity": 0.3,
+      "offset_y_px": -14,
       "flicker_amp": 0.03,
       "flicker_hz": 0.6,
       "stage_filter": [
