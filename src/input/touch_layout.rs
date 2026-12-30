@@ -145,7 +145,7 @@ pub struct TouchLayoutCustom {
 impl Default for TouchLayoutCustom {
     fn default() -> Self {
         Self {
-            version: 2,
+            version: 3,
             opacity: 0.72,
             haptic_enabled: true,
             dpad: ButtonOverride::default(),
@@ -434,7 +434,18 @@ pub fn compute_base(state: &SharedGameState, ctx: &Context) -> (TouchLayout, (f3
     let safe_r = inset_r.max(SAFE_RIGHT_DP * lx);
     let safe_t = inset_t.max(SAFE_TOP_DP * ly);
     let safe_b = inset_b.max(SAFE_BOTTOM_DP * ly);
+    (layout_from_metrics(canvas, lx, ly, (safe_l, safe_t, safe_r, safe_b)), (safe_l, safe_t, safe_r, safe_b))
+}
 
+/// Step 3.6 default arrangement. Kept so saved custom offsets can be rebased
+/// onto the Step 3.7 defaults without moving a layout the player already edited.
+fn legacy_layout_from_metrics(
+    canvas: (f32, f32),
+    lx: f32,
+    ly: f32,
+    safe: (f32, f32, f32, f32),
+) -> TouchLayout {
+    let (safe_l, safe_t, safe_r, safe_b) = safe;
     let w = canvas.0;
     let h = canvas.1;
 
@@ -501,7 +512,125 @@ pub fn compute_base(state: &SharedGameState, ctx: &Context) -> (TouchLayout, (f3
         lx_per_dp: lx,
         ly_per_dp: ly,
     };
-    (layout, (safe_l, safe_t, safe_r, safe_b))
+    layout
+}
+
+
+/// Step 3.7 default: the arrangement from the player's own layout.
+/// Top-right row is Map, Inventory, Pause. Previous/Next weapon sit directly
+/// under Inventory and Pause. Shoot is the bottom-right corner, and Jump sits
+/// diagonally up-left of Shoot. The D-pad stays bottom-left, a little inset.
+fn layout_from_metrics(
+    canvas: (f32, f32),
+    lx: f32,
+    ly: f32,
+    safe: (f32, f32, f32, f32),
+) -> TouchLayout {
+    let (safe_l, safe_t, safe_r, safe_b) = safe;
+    let w = canvas.0;
+    let h = canvas.1;
+
+    // D-pad: bottom-left, comfortably inset from the safe corner.
+    let dpad_cx = safe_l + (DPAD_VISUAL_DP * 0.5 + 39.0) * lx;
+    let dpad_cy = (h - safe_b) - (DPAD_VISUAL_DP * 0.5 + 20.0) * ly;
+    let mut dpad = button(dpad_cx, dpad_cy, DPAD_VISUAL_DP, lx, ly);
+    let dpad_capture = dpad.visual_r * 1.2;
+    if dpad.cx - dpad_capture < safe_l {
+        dpad.cx = safe_l + dpad_capture;
+    }
+    if dpad.cy + dpad_capture > h - safe_b {
+        dpad.cy = h - safe_b - dpad_capture;
+    }
+
+    // Top-right utility row, left to right: Map, Inventory, Pause.
+    let inv_r_visual = AUX_VISUAL_DP * 0.5 * ((lx + ly) * 0.5);
+    let inv_hit = inv_r_visual * HIT_EXPAND;
+    let pause = button(w - safe_r - inv_hit - 5.0 * lx, safe_t + 69.5 * ly, AUX_VISUAL_DP, lx, ly);
+    let util_gap = 71.0 * lx;
+    let inventory = button(pause.cx - util_gap, pause.cy, AUX_VISUAL_DP, lx, ly);
+    let map = button(inventory.cx - util_gap, inventory.cy, AUX_VISUAL_DP, lx, ly);
+
+    // Weapon pair directly under Inventory and Pause.
+    let weapon_y = pause.cy + 128.5 * ly;
+    let prev_weapon = button(inventory.cx, weapon_y, WEAPON_VISUAL_DP, lx, ly);
+    let next_weapon = button(pause.cx, weapon_y, WEAPON_VISUAL_DP, lx, ly);
+
+    // Shoot at the bottom-right corner, under the weapon column, with room above for the lock badge.
+    let shoot = button(
+        inventory.cx + 6.0 * lx,
+        (h - safe_b) - 41.0 * ly,
+        ACTION_VISUAL_DP,
+        lx,
+        ly,
+    );
+    // Jump diagonally up-left of Shoot, roughly under Map.
+    let jump = button(shoot.cx - 107.0 * lx, shoot.cy - 79.0 * ly, ACTION_VISUAL_DP, lx, ly);
+
+    let fast_forward = button(inventory.cx, inventory.cy, AUX_VISUAL_DP, lx, ly);
+
+    TouchLayout {
+        dpad,
+        jump,
+        shoot,
+        prev_weapon,
+        next_weapon,
+        inventory,
+        map,
+        pause,
+        fast_forward,
+        lx_per_dp: lx,
+        ly_per_dp: ly,
+    }
+}
+
+
+impl TouchLayoutCustom {
+    pub fn buttons_unmodified(&self) -> bool {
+        self.dpad == ButtonOverride::default()
+            && self.jump == ButtonOverride::default()
+            && self.shoot == ButtonOverride::default()
+            && self.prev_weapon == ButtonOverride::default()
+            && self.next_weapon == ButtonOverride::default()
+            && self.inventory == ButtonOverride::default()
+            && self.map == ButtonOverride::default()
+            && self.pause == ButtonOverride::default()
+    }
+
+    /// Convert offsets stored against the pre-3.7 default into offsets against
+    /// the Step 3.7 default, keeping the on-screen positions unchanged.
+    pub fn rebase_from_legacy_default(
+        &mut self,
+        canvas: (f32, f32),
+        lx: f32,
+        ly: f32,
+        safe: (f32, f32, f32, f32),
+    ) {
+        if self.version >= 3 {
+            return;
+        }
+        if !self.buttons_unmodified() {
+            let old = legacy_layout_from_metrics(canvas, lx, ly, safe);
+            let new = layout_from_metrics(canvas, lx, ly, safe);
+            let shift = |ov: &mut ButtonOverride, old_btn: CircleButton, new_btn: CircleButton| {
+                if lx.abs() > 0.0001 {
+                    ov.offset_x_dp += (old_btn.cx - new_btn.cx) / lx;
+                }
+                if ly.abs() > 0.0001 {
+                    ov.offset_y_dp += (old_btn.cy - new_btn.cy) / ly;
+                }
+            };
+            shift(&mut self.dpad, old.dpad, new.dpad);
+            shift(&mut self.jump, old.jump, new.jump);
+            shift(&mut self.shoot, old.shoot, new.shoot);
+            shift(&mut self.prev_weapon, old.prev_weapon, new.prev_weapon);
+            shift(&mut self.next_weapon, old.next_weapon, new.next_weapon);
+            shift(&mut self.inventory, old.inventory, new.inventory);
+            shift(&mut self.map, old.map, new.map);
+            shift(&mut self.pause, old.pause, new.pause);
+            self.clamp_all();
+        }
+        self.version = 3;
+    }
 }
 
 pub fn compute_with_custom(
@@ -513,6 +642,9 @@ pub fn compute_with_custom(
     let canvas = state.canvas_size;
     let lx = layout.lx_per_dp;
     let ly = layout.ly_per_dp;
+    let mut resolved = custom.clone();
+    resolved.rebase_from_legacy_default(canvas, lx, ly, safe);
+    let custom = &resolved;
 
     layout.dpad = apply_override(layout.dpad, &custom.dpad, lx, ly, canvas, safe);
     layout.jump = apply_override(layout.jump, &custom.jump, lx, ly, canvas, safe);
@@ -529,4 +661,117 @@ pub fn compute_with_custom(
 
 pub fn compute(state: &SharedGameState, ctx: &Context) -> TouchLayout {
     compute_with_custom(state, ctx, &state.touch_custom)
+}
+
+#[cfg(test)]
+mod step37_layout_tests {
+    use super::*;
+
+    fn safe_for(lx: f32, ly: f32) -> (f32, f32, f32, f32) {
+        (SAFE_LEFT_DP * lx, SAFE_TOP_DP * ly, SAFE_RIGHT_DP * lx, SAFE_BOTTOM_DP * ly)
+    }
+
+    fn overlaps(a: CircleButton, b: CircleButton) -> bool {
+        let dx = (a.cx - b.cx).abs();
+        let dy = (a.cy - b.cy).abs();
+        dx < a.visual_r + b.visual_r && dy < a.visual_r + b.visual_r
+    }
+
+    #[test]
+    fn default_layout_matches_player_arrangement() {
+        let canvas = (885.3, 406.7);
+        let layout = layout_from_metrics(canvas, 1.0, 1.0, safe_for(1.0, 1.0));
+
+        // Top-right row: Map, Inventory, Pause, same height, left to right.
+        assert!(layout.map.cx < layout.inventory.cx && layout.inventory.cx < layout.pause.cx);
+        assert!((layout.map.cy - layout.inventory.cy).abs() < 0.01);
+        assert!((layout.inventory.cy - layout.pause.cy).abs() < 0.01);
+        assert!(layout.pause.cx > canvas.0 * 0.75);
+        assert!(layout.map.cy < canvas.1 * 0.35);
+
+        // Weapon row sits directly under Inventory and Pause.
+        assert!((layout.prev_weapon.cx - layout.inventory.cx).abs() < 1.0);
+        assert!((layout.next_weapon.cx - layout.pause.cx).abs() < 1.0);
+        assert!(layout.prev_weapon.cy > layout.inventory.cy + 80.0);
+        assert!((layout.prev_weapon.cy - layout.next_weapon.cy).abs() < 0.01);
+
+        // Shoot is the bottom-right action, under the weapon column.
+        assert!(layout.shoot.cx > layout.jump.cx);
+        assert!(layout.shoot.cy > layout.jump.cy);
+        assert!(layout.shoot.cx > canvas.0 * 0.75);
+        assert!(layout.shoot.cy > canvas.1 * 0.75);
+        assert!((layout.shoot.cx - layout.inventory.cx).abs() < 16.0);
+        assert!(layout.shoot.cy > layout.prev_weapon.cy + layout.prev_weapon.visual_r + layout.shoot.visual_r);
+
+        // Jump is diagonally up-left of Shoot and roughly under Map.
+        assert!(layout.jump.cx < layout.shoot.cx - 60.0);
+        assert!(layout.jump.cy < layout.shoot.cy - 40.0);
+        assert!((layout.jump.cx - layout.map.cx).abs() < 50.0);
+
+        // D-pad stays bottom-left and inset from the corner.
+        assert!(layout.dpad.cx < canvas.0 * 0.25);
+        assert!(layout.dpad.cy > canvas.1 * 0.6);
+        assert!(layout.dpad.cx - layout.dpad.visual_r > 40.0);
+    }
+
+    #[test]
+    fn default_layout_does_not_overlap_on_phone_aspects() {
+        for canvas in [(426.7, 240.0), (522.5, 240.0), (533.3, 240.0), (480.0, 240.0)] {
+            let ly = canvas.1 / 406.7;
+            let lx = ly;
+            let layout = layout_from_metrics(canvas, lx, ly, safe_for(lx, ly));
+            let buttons = [
+                layout.dpad,
+                layout.jump,
+                layout.shoot,
+                layout.prev_weapon,
+                layout.next_weapon,
+                layout.inventory,
+                layout.map,
+                layout.pause,
+            ];
+            for i in 0..buttons.len() {
+                let b = buttons[i];
+                assert!(b.cx - b.visual_r >= -0.5, "left overflow {:?}", canvas);
+                assert!(b.cy - b.visual_r >= -0.5, "top overflow {:?}", canvas);
+                assert!(b.cx + b.visual_r <= canvas.0 + 0.5, "right overflow {:?}", canvas);
+                assert!(b.cy + b.visual_r <= canvas.1 + 0.5, "bottom overflow {:?}", canvas);
+                for j in (i + 1)..buttons.len() {
+                    assert!(!overlaps(b, buttons[j]), "overlap {} {} on {:?}", i, j, canvas);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn customized_legacy_offsets_keep_their_screen_positions() {
+        let canvas = (885.3, 406.7);
+        let safe = safe_for(1.0, 1.0);
+        let old = legacy_layout_from_metrics(canvas, 1.0, 1.0, safe);
+        let new = layout_from_metrics(canvas, 1.0, 1.0, safe);
+        let mut custom = TouchLayoutCustom::default();
+        custom.version = 2;
+        custom.jump.offset_x_dp = 12.0;
+        custom.jump.offset_y_dp = -8.0;
+        let before = old.jump.cx + 12.0;
+        let before_y = old.jump.cy - 8.0;
+        custom.rebase_from_legacy_default(canvas, 1.0, 1.0, safe);
+        assert_eq!(custom.version, 3);
+        assert!((new.jump.cx + custom.jump.offset_x_dp - before).abs() < 0.05);
+        assert!((new.jump.cy + custom.jump.offset_y_dp - before_y).abs() < 0.05);
+        // Untouched buttons of a customized layout also stay where they were.
+        assert!((new.shoot.cx + custom.shoot.offset_x_dp - old.shoot.cx).abs() < 0.05);
+    }
+
+    #[test]
+    fn unmodified_legacy_layout_adopts_new_default() {
+        let canvas = (885.3, 406.7);
+        let safe = safe_for(1.0, 1.0);
+        let mut custom = TouchLayoutCustom::default();
+        custom.version = 2;
+        custom.rebase_from_legacy_default(canvas, 1.0, 1.0, safe);
+        assert_eq!(custom.version, 3);
+        assert_eq!(custom.jump, ButtonOverride::default());
+        assert_eq!(custom.shoot, ButtonOverride::default());
+    }
 }

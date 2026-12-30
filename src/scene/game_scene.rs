@@ -1133,6 +1133,8 @@ impl Scene for GameScene {
         } else {
             TouchControlType::None
         };
+        // control_type assignment above can undo the overlay restrict; re-apply.
+        self.isolate_overlay_touch(state);
 
         if state.settings.touch_controls {
             state.touch_controls.interact_icon = false;
@@ -1223,7 +1225,7 @@ impl Scene for GameScene {
                 }
             }
             ScriptMode::StageSelect => {
-                self.stage_select.tick(state, (ctx, &self.player1, &self.player2))?;
+                self.stage_select.tick(state, (ctx, &mut self.player1, &mut self.player2))?;
 
                 TextScriptVM::run(state, self, ctx)?;
             }

@@ -31,6 +31,12 @@ pub struct Settings {
     pub touch_controls: bool,
     #[serde(default = "default_true")]
     pub display_touch_controls: bool,
+    /// Hold the on-screen shoot button to auto-tap shoot (semi-auto weapons).
+    #[serde(default = "default_true")]
+    pub touch_autofire: bool,
+    /// Drag upward while holding the on-screen shoot button to lock autofire.
+    #[serde(default = "default_true")]
+    pub touch_autofire_lock: bool,
     pub soundtrack: String,
     #[serde(default = "default_vol")]
     pub bgm_volume: f32,
@@ -121,7 +127,7 @@ fn default_true() -> bool {
 
 #[inline(always)]
 fn current_version() -> u32 {
-    30
+    32
 }
 
 #[inline(always)]
@@ -448,6 +454,16 @@ impl Settings {
             }
         }
 
+        if self.version == 30 {
+            self.version = 31;
+            self.touch_autofire = true;
+        }
+
+        if self.version == 31 {
+            self.version = 32;
+            self.touch_autofire_lock = true;
+        }
+
         if self.version != initial_version {
             log::info!("Upgraded configuration file from version {} to {}.", initial_version, self.version);
         }
@@ -541,6 +557,8 @@ impl Default for Settings {
             motion_interpolation: true,
             touch_controls: cfg!(target_os = "android"),
             display_touch_controls: true,
+            touch_autofire: true,
+            touch_autofire_lock: true,
             soundtrack: "Organya".to_string(),
             bgm_volume: 1.0,
             sfx_volume: 1.0,

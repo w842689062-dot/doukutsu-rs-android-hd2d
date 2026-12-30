@@ -44,6 +44,8 @@ enum MainMenuEntry {
     Rebind,
     Rumble,
     DisplayTouchControls,
+    TouchAutofire,
+    TouchAutofireLock,
     Back,
 }
 
@@ -225,6 +227,20 @@ impl ControlsMenu {
                 MenuEntry::Toggle(
                     state.loc.t("menus.options_menu.controls_menu.display_touch_controls").to_owned(),
                     state.settings.display_touch_controls,
+                ),
+            );
+            self.main.push_entry(
+                MainMenuEntry::TouchAutofire,
+                MenuEntry::Toggle(
+                    state.loc.t("menus.options_menu.controls_menu.touch_autofire").to_owned(),
+                    state.settings.touch_autofire,
+                ),
+            );
+            self.main.push_entry(
+                MainMenuEntry::TouchAutofireLock,
+                MenuEntry::Toggle(
+                    state.loc.t("menus.options_menu.controls_menu.touch_autofire_lock").to_owned(),
+                    state.settings.touch_autofire_lock,
                 ),
             );
         }
@@ -986,6 +1002,26 @@ impl ControlsMenu {
                         let _ = state.settings.save(ctx);
 
                         *value = state.settings.display_touch_controls;
+                    }
+                }
+                MenuSelectionResult::Selected(MainMenuEntry::TouchAutofire, toggle) => {
+                    if let MenuEntry::Toggle(_, value) = toggle {
+                        state.settings.touch_autofire = !state.settings.touch_autofire;
+                        let _ = state.settings.save(ctx);
+
+                        *value = state.settings.touch_autofire;
+                    }
+                }
+                MenuSelectionResult::Selected(MainMenuEntry::TouchAutofireLock, toggle) => {
+                    if let MenuEntry::Toggle(_, value) = toggle {
+                        state.settings.touch_autofire_lock = !state.settings.touch_autofire_lock;
+                        if !state.settings.touch_autofire_lock {
+                            state.touch_controls.autofire_locked = false;
+                            state.touch_controls.autofire_lock_progress = 0.0;
+                        }
+                        let _ = state.settings.save(ctx);
+
+                        *value = state.settings.touch_autofire_lock;
                     }
                 }
                 MenuSelectionResult::Selected(MainMenuEntry::Back, _) | MenuSelectionResult::Canceled => exit_action(),

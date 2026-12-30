@@ -39,7 +39,7 @@ android {
         applicationId = "io.github.doukutsu_rs"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
+        versionCode = 4
         versionName = drsVersion
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

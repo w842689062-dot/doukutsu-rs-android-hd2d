@@ -1,10 +1,11 @@
 use std::cell::Cell;
+use std::time::{Duration, Instant};
 
 use crate::common::{Color, Rect};
 use crate::components::draw_common::{draw_number, Alignment};
 use crate::framework::context::Context;
 use crate::framework::error::GameResult;
-use crate::framework::graphics;
+use crate::framework::graphics::{self, BlendMode};
 use crate::game::shared_game_state::{GameDifficulty, MenuCharacter, SharedGameState};
 use crate::graphics::font::{Font, SymbolsOwned};
 use crate::input::combined_menu_controller::CombinedMenuController;
@@ -113,6 +114,52 @@ pub struct Menu<T: std::cmp::PartialEq> {
     pub non_interactive: bool,
     pub center_options: bool,
     pub symbols: Option<SymbolsOwned>,
+    /// Extra vertical offset from touch drag / arrow paging, in canvas pixels.
+    touch_scroll: Cell<f32>,
+    touch_gesture: Cell<Option<MenuTouchGesture>>,
+    /// Entry index currently held by a finger, before the gesture becomes a drag.
+    press_highlight: Cell<Option<usize>>,
+    /// Entry index and remaining frames of the post-tap release fade.
+    tap_flash: Cell<Option<(usize, u8)>>,
+    /// UI frame counter from the last time this menu was actively ticked.
+    last_active_frame: Cell<Option<u64>>,
+    /// Wall-clock timestamp from the last time this menu was actively ticked.
+    last_active_at: Cell<Option<Instant>>,
+}
+
+const TOUCH_SLOP: f64 = 9.0;
+const TAP_FLASH_FRAMES: u8 = 6;
+const STALE_FEEDBACK_MS: u64 = 120;
+const ARROW_PAGE: f32 = 80.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TouchZone {
+    Row,
+    Left,
+    Right,
+    UpArrow,
+    DownArrow,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct MenuTouchGesture {
+    id: u64,
+    start_x: f64,
+    start_y: f64,
+    last_x: f64,
+    last_y: f64,
+    pressed: Option<usize>,
+    zone: TouchZone,
+    dragging: bool,
+    horizontal: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TouchMenuAction {
+    None,
+    Select(usize),
+    Left(usize),
+    Right(usize),
 }
 
 impl<T: std::cmp::PartialEq + std::default::Default + Clone> Menu<T> {
@@ -132,6 +179,12 @@ impl<T: std::cmp::PartialEq + std::default::Default + Clone> Menu<T> {
             non_interactive: false,
             center_options: false,
             symbols: None,
+            touch_scroll: Cell::new(0.0),
+            touch_gesture: Cell::new(None),
+            press_highlight: Cell::new(None),
+            tap_flash: Cell::new(None),
+            last_active_frame: Cell::new(None),
+            last_active_at: Cell::new(None),
         }
     }
 
@@ -262,6 +315,7 @@ impl<T: std::cmp::PartialEq + std::default::Default + Clone> Menu<T> {
     }
 
     pub fn draw(&self, state: &mut SharedGameState, ctx: &mut Context) -> GameResult {
+        self.clear_stale_touch_feedback(state.touch_controls.ui_frame);
         let selected_y = self.get_selected_entry_y() as f32;
         let computed_y = self.compute_y(state, Some(selected_y));
 
@@ -361,6 +415,8 @@ impl<T: std::cmp::PartialEq + std::default::Default + Clone> Menu<T> {
 
         batch.draw(ctx)?;
 
+        self.draw_touch_feedback(state, ctx, computed_y)?;
+
         let options_x = if self.center_options {
             let mut longest_option_width = 20.0;
 
@@ -389,7 +445,8 @@ impl<T: std::cmp::PartialEq + std::default::Default + Clone> Menu<T> {
                     rect.right = rect.left + 16;
                     rect.bottom = rect.top + 16;
 
-                    batch.add_rect(options_x, computed_y + 3.0 + selected_y, &rect);
+                    let cursor_dy = self.selected_press_offset();
+                    batch.add_rect(options_x, computed_y + 3.0 + selected_y + cursor_dy, &rect);
 
                     batch.draw(ctx)?;
                 } else {
@@ -426,14 +483,17 @@ impl<T: std::cmp::PartialEq + std::default::Default + Clone> Menu<T> {
 
                 let batch = state.texture_set.get_or_load_batch(ctx, &state.constants, menu_texture)?;
 
-                batch.add_rect(options_x, computed_y + 4.0 + selected_y, &character_rect[self.anim_num as usize]);
+                let cursor_dy = self.selected_press_offset();
+                batch.add_rect(options_x, computed_y + 4.0 + selected_y + cursor_dy, &character_rect[self.anim_num as usize]);
 
                 batch.draw(ctx)?;
             }
         }
 
-        y = computed_y + 8.0;
-        for (_, entry) in &self.entries {
+        let mut row_y = computed_y + 8.0;
+        for (index, (_, entry)) in self.entries.iter().enumerate() {
+            let press_dy = self.row_press_offset(index);
+            let mut y = row_y + press_dy;
             match entry {
                 MenuEntry::Active(name) | MenuEntry::DisabledWhite(name) => {
                     state.font.builder().with_symbols(symbols).position(options_x + 20.0, y).draw(
@@ -760,23 +820,147 @@ impl<T: std::cmp::PartialEq + std::default::Default + Clone> Menu<T> {
                 _ => {}
             }
 
-            y += entry.height() as f32;
+            row_y = (y - press_dy) + entry.height() as f32;
         }
 
-        if self.height as f32 > state.canvas_size.1 && self.selected != self.entries.last().unwrap().0 {
+        if self.down_arrow_visible(state, computed_y) {
             // draw down triangle
             let batch = state.texture_set.get_or_load_batch(ctx, &state.constants, "triangles")?;
             batch.add_rect(self.x as f32 + 6.0, state.canvas_size.1 - 10.0, &Rect::new_size(0, 0, 5, 5));
             batch.draw(ctx)?;
         }
 
-        if computed_y < 0.0 {
+        if self.up_arrow_visible(state, computed_y) {
             // draw up triangle
             let batch = state.texture_set.get_or_load_batch(ctx, &state.constants, "triangles")?;
             batch.add_rect(self.x as f32 + 6.0, 7.0, &Rect::new_size(5, 0, 5, 5));
             batch.draw(ctx)?;
         }
 
+        Ok(())
+    }
+
+
+    /// Clear stale tap flash / press gesture if this menu was inactive for more than one frame
+    /// (for example after entering a submenu and returning via < Back).
+    pub(crate) fn clear_stale_touch_feedback(&self, current_frame: u64) {
+        let frame_gap = self
+            .last_active_frame
+            .get()
+            .map(|prev| current_frame.saturating_sub(prev) > 1)
+            .unwrap_or(false);
+        let time_gap = self
+            .last_active_at
+            .get()
+            .map(|prev| prev.elapsed() > Duration::from_millis(STALE_FEEDBACK_MS))
+            .unwrap_or(false);
+        if frame_gap || time_gap {
+            self.tap_flash.set(None);
+            self.press_highlight.set(None);
+            self.touch_gesture.set(None);
+        }
+    }
+
+    /// Logical Y depression offset (+1px while held down, 0px otherwise) for tactile button press feel.
+    pub(crate) fn row_press_offset(&self, index: usize) -> f32 {
+        if self.press_highlight.get() == Some(index)
+            && self.entries.get(index).map(|(_, e)| e.selectable()).unwrap_or(false)
+        {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    fn selected_press_offset(&self) -> f32 {
+        let Some(pressed_idx) = self.press_highlight.get() else {
+            return 0.0;
+        };
+        if self.entries.get(pressed_idx).map(|(id, e)| *id == self.selected && e.selectable()).unwrap_or(false) {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
+    /// Returns Some((is_held_press, eased_strength_0_to_1)) for a row's current touch feedback plate.
+    pub(crate) fn row_feedback_strength(&self, index: usize) -> Option<(bool, f32)> {
+        if !self.entries.get(index).map(|(_, e)| e.selectable()).unwrap_or(false) {
+            return None;
+        }
+        if self.press_highlight.get() == Some(index) {
+            return Some((true, 1.0));
+        }
+        if let Some((flash_idx, frames)) = self.tap_flash.get() {
+            if flash_idx == index && frames > 0 {
+                let t = (frames as f32 / TAP_FLASH_FRAMES as f32).clamp(0.0, 1.0);
+                let eased = t * (0.35 + 0.65 * t);
+                return Some((false, eased));
+            }
+        }
+        None
+    }
+
+    fn draw_touch_feedback(&self, state: &mut SharedGameState, ctx: &mut Context, computed_y: f32) -> GameResult {
+        if self.press_highlight.get().is_none() && self.tap_flash.get().is_none() {
+            return Ok(());
+        }
+
+        graphics::set_blend_mode(ctx, BlendMode::Alpha)?;
+
+        let scale = state.scale;
+        let px = scale.max(1.0).round() as isize;
+        let clip_top = 4.0f32;
+        let clip_bot = (state.canvas_size.1 - 4.0).max(clip_top + 4.0);
+        let mut row_y = computed_y + 8.0;
+
+        for (index, (id, entry)) in self.entries.iter().enumerate() {
+            let h = self.entry_layout_height(id, entry);
+            if let Some((is_press, strength)) = self.row_feedback_strength(index) {
+                let raw_top = row_y - 2.0;
+                let raw_bot = row_y + h - 1.0;
+                let vis_top = raw_top.max(clip_top);
+                let vis_bot = raw_bot.min(clip_bot);
+                if vis_bot - vis_top >= 3.0 {
+                    let left = ((self.x as f32 + 5.0) * scale).round() as isize;
+                    let top = (vis_top * scale).round() as isize;
+                    let width = ((self.width as f32 - 10.0).max(8.0) * scale).round() as isize;
+                    let height = ((vis_bot - vis_top) * scale).round() as isize;
+
+                    if is_press {
+                        // Tactile recessed pixel button plate (fits Cave Story's dark navy menu, keeps white text crisp)
+                        let body = Color::new(0.14, 0.22, 0.42, 0.72);
+                        let inner_sh = Color::new(0.03, 0.05, 0.12, 0.86);
+                        let inner_sh_soft = Color::new(0.06, 0.10, 0.22, 0.48);
+                        let catch_bot = Color::new(0.40, 0.56, 0.88, 0.55);
+                        let catch_right = Color::new(0.36, 0.50, 0.82, 0.45);
+
+                        graphics::draw_rect(ctx, Rect::new_size(left, top, width, height), body)?;
+                        // Top & left deep inner shadow bevels (button pushed IN)
+                        graphics::draw_rect(ctx, Rect::new_size(left, top, width, px), inner_sh)?;
+                        graphics::draw_rect(ctx, Rect::new_size(left, top + px, px, (height - px).max(0)), inner_sh)?;
+                        if height > px * 3 {
+                            graphics::draw_rect(
+                                ctx,
+                                Rect::new_size(left + px, top + px, (width - px * 2).max(0), px),
+                                inner_sh_soft,
+                            )?;
+                        }
+                        // Bottom & right soft cool-blue catch-light rims
+                        graphics::draw_rect(ctx, Rect::new_size(left + px, top + height - px, (width - px).max(0), px), catch_bot)?;
+                        graphics::draw_rect(ctx, Rect::new_size(left + width - px, top + px, px, (height - px * 2).max(0)), catch_right)?;
+                    } else {
+                        // Smooth spring-back release fade (gentle cool blue-indigo sheen, never blinding white)
+                        let sheen = Color::new(0.24, 0.38, 0.68, 0.42 * strength);
+                        let rim = Color::new(0.48, 0.68, 0.96, 0.38 * strength);
+                        graphics::draw_rect(ctx, Rect::new_size(left, top, width, height), sheen)?;
+                        graphics::draw_rect(ctx, Rect::new_size(left, top, width, px), rim)?;
+                        graphics::draw_rect(ctx, Rect::new_size(left, top + height - px, width, px), rim)?;
+                    }
+                }
+            }
+            row_y += h;
+        }
         Ok(())
     }
 
@@ -798,7 +982,21 @@ impl<T: std::cmp::PartialEq + std::default::Default + Clone> Menu<T> {
             }
         }
 
+        self.clear_stale_touch_feedback(state.touch_controls.ui_frame);
+        self.last_active_frame.set(Some(state.touch_controls.ui_frame));
+        self.last_active_at.set(Some(Instant::now()));
+
+        if let Some((idx, frames)) = self.tap_flash.get() {
+            if frames <= 1 {
+                self.tap_flash.set(None);
+            } else {
+                self.tap_flash.set(Some((idx, frames - 1)));
+            }
+        }
+
         if self.non_interactive {
+            self.touch_gesture.set(None);
+            self.press_highlight.set(None);
             return MenuSelectionResult::None;
         }
 
@@ -807,35 +1005,20 @@ impl<T: std::cmp::PartialEq + std::default::Default + Clone> Menu<T> {
             return MenuSelectionResult::Canceled;
         }
 
-        let computed_y = self.compute_y(state, None);
-
-        let up_clicked = if computed_y < 0.0 {
-            state.touch_controls.consume_click_in(Rect::new_size(self.x, 7, 32, 32))
-        } else {
-            false
-        };
-
-        let down_clicked =
-            if self.height as f32 > state.canvas_size.1 && self.selected != self.entries.last().unwrap().0 {
-                state.touch_controls.consume_click_in(Rect::new_size(self.x, state.canvas_size.1 as isize - 10, 32, 32))
-            } else {
-                false
-            };
-
-        if (controller.trigger_up() || controller.trigger_down() || down_clicked || up_clicked)
-            && !self.entries.is_empty()
-        {
+        if (controller.trigger_up() || controller.trigger_down()) && !self.entries.is_empty() {
+            // Keyboard / gamepad navigation owns the scroll again.
+            self.touch_scroll.set(0.0);
             state.sound_manager.play_sfx(1);
 
             let mut selected = self.entries.iter().position(|(idx, _)| *idx == self.selected).ok_or(0).unwrap();
 
             loop {
-                if controller.trigger_down() || down_clicked {
+                if controller.trigger_down() {
                     selected += 1;
                     if selected == self.entries.len() {
                         selected = 0;
                     }
-                } else if controller.trigger_up() || up_clicked {
+                } else if controller.trigger_up() {
                     if selected == 0 {
                         selected = self.entries.len();
                     }
@@ -867,15 +1050,19 @@ impl<T: std::cmp::PartialEq + std::default::Default + Clone> Menu<T> {
             }
         }
 
-        let mut y = self.y as f32 + 8.0;
-        for (id, entry) in self.entries.iter_mut() {
+        let touch_action = self.update_touch_gesture(state);
+
+        // Keyboard confirm / left / right stay immediate. Touch activation is decided above,
+        // and only on release, so a drag used to scroll cannot also fire a row.
+        for (index, (id, entry)) in self.entries.iter_mut().enumerate() {
             let idx = id.clone();
-            let entry_bounds = Rect::new_size(self.x, y as isize, self.width as isize, entry.height() as isize);
-            let right_entry_bounds =
-                Rect::new_size(self.x + self.width as isize, y as isize, self.width as isize, entry.height() as isize);
-            let left_entry_bounds =
-                Rect::new_size(self.x - self.width as isize, y as isize, self.width as isize, entry.height() as isize);
-            y += entry.height() as f32;
+            let touch_here = |action: TouchMenuAction| match (action, touch_action) {
+                (TouchMenuAction::Select(i), TouchMenuAction::Select(j))
+                | (TouchMenuAction::Left(i), TouchMenuAction::Left(j))
+                | (TouchMenuAction::Right(i), TouchMenuAction::Right(j)) => i == j,
+                _ => false,
+            };
+            let _ = index;
 
             match entry {
                 MenuEntry::Active(_)
@@ -886,7 +1073,7 @@ impl<T: std::cmp::PartialEq + std::default::Default + Clone> Menu<T> {
                 | MenuEntry::NewSave
                 | MenuEntry::PlayerSkin
                     if (self.selected == idx && controller.trigger_ok())
-                        || state.touch_controls.consume_click_in(entry_bounds) =>
+                        || touch_here(TouchMenuAction::Select(index)) =>
                 {
                     state.sound_manager.play_sfx(18);
                     self.selected = idx.clone();
@@ -894,7 +1081,7 @@ impl<T: std::cmp::PartialEq + std::default::Default + Clone> Menu<T> {
                 }
                 MenuEntry::Options(_, _, _) | MenuEntry::OptionsBar(_, _)
                     if (self.selected == idx && controller.trigger_left())
-                        || state.touch_controls.consume_click_in(left_entry_bounds) =>
+                        || touch_here(TouchMenuAction::Left(index)) =>
                 {
                     state.sound_manager.play_sfx(1);
                     self.selected = idx.clone();
@@ -902,7 +1089,7 @@ impl<T: std::cmp::PartialEq + std::default::Default + Clone> Menu<T> {
                 }
                 MenuEntry::Options(_, _, _) | MenuEntry::OptionsBar(_, _)
                     if (self.selected == idx && controller.trigger_right())
-                        || state.touch_controls.consume_click_in(right_entry_bounds) =>
+                        || touch_here(TouchMenuAction::Right(index)) =>
                 {
                     state.sound_manager.play_sfx(1);
                     self.selected = idx.clone();
@@ -910,21 +1097,31 @@ impl<T: std::cmp::PartialEq + std::default::Default + Clone> Menu<T> {
                 }
                 MenuEntry::DescriptiveOptions(_, _, _, _)
                     if (self.selected == idx && controller.trigger_left())
-                        || state.touch_controls.consume_click_in(left_entry_bounds) =>
+                        || touch_here(TouchMenuAction::Left(index)) =>
                 {
                     state.sound_manager.play_sfx(1);
                     return MenuSelectionResult::Left(self.selected.clone(), entry, -1);
                 }
                 MenuEntry::DescriptiveOptions(_, _, _, _) | MenuEntry::SaveData(_)
                     if (self.selected == idx && controller.trigger_right())
-                        || state.touch_controls.consume_click_in(right_entry_bounds) =>
+                        || touch_here(TouchMenuAction::Right(index)) =>
                 {
                     state.sound_manager.play_sfx(1);
                     return MenuSelectionResult::Right(self.selected.clone(), entry, 1);
                 }
+                MenuEntry::OptionsBar(_, _)
+                    if touch_here(TouchMenuAction::Left(index)) || touch_here(TouchMenuAction::Right(index)) =>
+                {
+                    state.sound_manager.play_sfx(1);
+                    self.selected = idx.clone();
+                    if matches!(touch_action, TouchMenuAction::Left(_)) {
+                        return MenuSelectionResult::Left(idx, entry, -1);
+                    }
+                    return MenuSelectionResult::Right(idx, entry, 1);
+                }
                 MenuEntry::Control(_, _)
                     if (self.selected == idx && controller.trigger_ok())
-                        || state.touch_controls.consume_click_in(entry_bounds) =>
+                        || touch_here(TouchMenuAction::Select(index)) =>
                 {
                     state.sound_manager.play_sfx(18);
                     self.selected = idx.clone();
@@ -937,6 +1134,331 @@ impl<T: std::cmp::PartialEq + std::default::Default + Clone> Menu<T> {
         MenuSelectionResult::None
     }
 
+    fn entry_layout_height(&self, id: &T, entry: &MenuEntry) -> f32 {
+        match self.height_overrides.iter().find(|(entry_id, _)| entry_id == id) {
+            Some((_, height)) => *height as f32,
+            None => entry.height() as f32,
+        }
+    }
+
+    fn row_supports_sides(entry: &MenuEntry) -> (bool, bool) {
+        match entry {
+            MenuEntry::Options(_, _, _) | MenuEntry::OptionsBar(_, _) => (true, true),
+            MenuEntry::DescriptiveOptions(_, _, _, _) => (true, true),
+            MenuEntry::SaveData(_) => (false, true),
+            _ => (false, false),
+        }
+    }
+
+    fn scroll_limits(&self, state: &SharedGameState) -> Option<(f32, f32)> {
+        let top = MENU_MIN_PADDING;
+        let bottom = state.canvas_size.1 - 8.0 - self.height as f32;
+        if bottom < top - 0.5 && self.height as f32 > state.canvas_size.1 - MENU_MIN_PADDING {
+            Some((bottom, top))
+        } else {
+            None
+        }
+    }
+
+    fn displayed_y(&self, state: &SharedGameState) -> f32 {
+        self.compute_y(state, None)
+    }
+
+    fn set_displayed_y(&self, state: &SharedGameState, desired: f32) {
+        let Some((min_y, max_y)) = self.scroll_limits(state) else {
+            self.touch_scroll.set(0.0);
+            return;
+        };
+        let base = self.selection_compute_y(state);
+        let clamped = desired.clamp(min_y, max_y);
+        self.touch_scroll.set(clamped - base);
+    }
+
+    fn hit_test(&self, state: &SharedGameState, x: f64, y: f64) -> Option<(usize, TouchZone)> {
+        let displayed = self.displayed_y(state);
+        let xi = x as isize;
+        let yi = y as isize;
+
+        let up_visible = self.up_arrow_visible(state, displayed);
+        let down_visible = self.down_arrow_visible(state, displayed);
+        let menu_left = self.x - 8;
+        let menu_right = self.x + self.width as isize + 8;
+
+        let mut row_y = displayed + 8.0;
+        let mut row_hit: Option<(usize, TouchZone)> = None;
+        for (index, (id, entry)) in self.entries.iter().enumerate() {
+            let h = self.entry_layout_height(id, entry);
+            let top = row_y;
+            let bottom = row_y + h;
+            row_y += h;
+            if (yi as f32) <= top || (yi as f32) >= bottom {
+                continue;
+            }
+            let entry_left = self.x;
+            let entry_right = self.x + self.width as isize;
+            if xi > entry_left && xi < entry_right {
+                row_hit = Some((index, TouchZone::Row));
+                break;
+            }
+            let (left_ok, right_ok) = Self::row_supports_sides(entry);
+            if left_ok && xi > self.x - self.width as isize && xi <= entry_left {
+                row_hit = Some((index, TouchZone::Left));
+                break;
+            }
+            if right_ok && xi >= entry_right && xi < self.x + self.width as isize * 2 {
+                row_hit = Some((index, TouchZone::Right));
+                break;
+            }
+        }
+
+        if let Some(hit) = row_hit {
+            // Prefer a real row over the arrow band when the finger is on that row.
+            let on_arrow_band = (up_visible && yi < 28) || (down_visible && yi > state.canvas_size.1 as isize - 28);
+            if !on_arrow_band || matches!(hit.1, TouchZone::Row | TouchZone::Left | TouchZone::Right) {
+                if !on_arrow_band {
+                    return Some(hit);
+                }
+                // If the row is actually drawn in the arrow band, still prefer the row
+                // unless the touch is on the small arrow glyph itself.
+                let on_glyph = xi >= self.x && xi <= self.x + 28;
+                if !on_glyph {
+                    return Some(hit);
+                }
+            }
+        }
+
+        if up_visible && yi >= 0 && yi <= 28 && xi >= menu_left && xi <= menu_right {
+            return Some((0, TouchZone::UpArrow));
+        }
+        if down_visible
+            && yi >= state.canvas_size.1 as isize - 28
+            && yi <= state.canvas_size.1 as isize
+            && xi >= menu_left
+            && xi <= menu_right
+        {
+            return Some((0, TouchZone::DownArrow));
+        }
+
+        row_hit
+    }
+
+    fn up_arrow_visible(&self, state: &SharedGameState, displayed: f32) -> bool {
+        if let Some((_, max_y)) = self.scroll_limits(state) {
+            displayed < max_y - 1.0 || displayed < 0.0
+        } else {
+            displayed < 0.0
+        }
+    }
+
+    fn down_arrow_visible(&self, state: &SharedGameState, displayed: f32) -> bool {
+        if let Some((min_y, _)) = self.scroll_limits(state) {
+            displayed > min_y + 1.0
+        } else {
+            self.height as f32 > state.canvas_size.1
+                && self.entries.last().map(|(id, _)| *id != self.selected).unwrap_or(false)
+        }
+    }
+
+    fn point_still_down(&self, state: &SharedGameState, id: u64) -> Option<(f64, f64)> {
+        state.touch_controls.points.iter().find(|p| p.id == id).map(|p| p.position)
+    }
+
+    fn consume_click_id(&self, state: &mut SharedGameState, id: u64) {
+        let mut claimed = None;
+        for click in state.touch_controls.clicks.iter_mut() {
+            if click.id == id {
+                claimed = Some(click.touch_id);
+                click.touch_id = 0;
+            }
+        }
+        if let Some(touch_id) = claimed {
+            state.touch_controls.claim_touch_id_for_ui(touch_id);
+        }
+    }
+
+    fn update_touch_gesture(&mut self, state: &mut SharedGameState) -> TouchMenuAction {
+        let mut action = TouchMenuAction::None;
+
+        if self.touch_gesture.get().is_none() {
+            let started = state.touch_controls.clicks.iter().find(|c| c.touch_id != 0).copied();
+            if let Some(click) = started {
+                if let Some((index, zone)) = self.hit_test(state, click.first_position.0, click.first_position.1) {
+                    let lifted = self.point_still_down(state, click.id).is_none();
+                    let gesture = MenuTouchGesture {
+                        id: click.id,
+                        start_x: click.first_position.0,
+                        start_y: click.first_position.1,
+                        last_x: click.position.0,
+                        last_y: click.position.1,
+                        pressed: if matches!(zone, TouchZone::Row | TouchZone::Left | TouchZone::Right) {
+                            Some(index)
+                        } else {
+                            None
+                        },
+                        zone,
+                        dragging: false,
+                        horizontal: false,
+                    };
+                    self.consume_click_id(state, click.id);
+                    self.touch_gesture.set(Some(gesture));
+                    if !lifted {
+                        if let Some(pressed) = gesture.pressed {
+                            if self.entries.get(pressed).map(|(_, e)| e.selectable()).unwrap_or(false) {
+                                self.press_highlight.set(Some(pressed));
+                            }
+                        }
+                        return TouchMenuAction::None;
+                    }
+                    // Quick Down+Up in the same poll: finish the tap now.
+                    return self.finish_touch_gesture(state, gesture, click.position);
+                }
+            }
+        }
+
+        let Some(mut gesture) = self.touch_gesture.get() else {
+            return TouchMenuAction::None;
+        };
+
+        if let Some(pos) = self.point_still_down(state, gesture.id) {
+            let dy = pos.1 - gesture.last_y;
+            let total_dx = pos.0 - gesture.start_x;
+            let total_dy = pos.1 - gesture.start_y;
+            gesture.last_x = pos.0;
+            gesture.last_y = pos.1;
+
+            if !gesture.dragging && !gesture.horizontal {
+                if total_dy.abs() >= TOUCH_SLOP && total_dy.abs() >= total_dx.abs() {
+                    gesture.dragging = true;
+                    self.press_highlight.set(None);
+                } else if total_dx.abs() >= TOUCH_SLOP && total_dx.abs() > total_dy.abs() {
+                    let slider = gesture
+                        .pressed
+                        .and_then(|i| self.entries.get(i))
+                        .map(|(_, e)| matches!(e, MenuEntry::OptionsBar(_, _)))
+                        .unwrap_or(false);
+                    if slider {
+                        gesture.horizontal = true;
+                        self.press_highlight.set(None);
+                    } else if total_dx.abs() >= TOUCH_SLOP {
+                        // Horizontal travel that leaves the press cancels activation later;
+                        // don't turn it into a vertical scroll.
+                        gesture.dragging = true;
+                        self.press_highlight.set(None);
+                    }
+                }
+            }
+
+            if gesture.dragging && !gesture.horizontal && self.scroll_limits(state).is_some() {
+                let current = self.displayed_y(state);
+                self.set_displayed_y(state, current + dy as f32);
+            }
+
+            if gesture.horizontal {
+                let travel = gesture.last_x - gesture.start_x;
+                if travel.abs() >= 16.0 {
+                    if let Some(index) = gesture.pressed {
+                        action = if travel > 0.0 {
+                            TouchMenuAction::Right(index)
+                        } else {
+                            TouchMenuAction::Left(index)
+                        };
+                        gesture.start_x = gesture.last_x;
+                    }
+                }
+            }
+
+            if !gesture.dragging && !gesture.horizontal {
+                if let Some(pressed) = gesture.pressed {
+                    let still = self.hit_test(state, pos.0, pos.1);
+                    let same = matches!(still, Some((i, z)) if i == pressed && z == gesture.zone);
+                    if same && self.entries.get(pressed).map(|(_, e)| e.selectable()).unwrap_or(false) {
+                        self.press_highlight.set(Some(pressed));
+                    } else {
+                        self.press_highlight.set(None);
+                    }
+                }
+            }
+
+            self.touch_gesture.set(Some(gesture));
+            return action;
+        }
+
+        self.finish_touch_gesture(state, gesture, (gesture.last_x, gesture.last_y))
+    }
+
+    fn finish_touch_gesture(
+        &mut self,
+        state: &mut SharedGameState,
+        mut gesture: MenuTouchGesture,
+        release: (f64, f64),
+    ) -> TouchMenuAction {
+        self.touch_gesture.set(None);
+        self.press_highlight.set(None);
+
+        let total_dx = release.0 - gesture.start_x;
+        let total_dy = release.1 - gesture.start_y;
+        if !gesture.dragging && !gesture.horizontal && total_dy.abs() >= TOUCH_SLOP && total_dy.abs() >= total_dx.abs() {
+            gesture.dragging = true;
+            if self.scroll_limits(state).is_some() {
+                let current = self.displayed_y(state);
+                self.set_displayed_y(state, current + total_dy as f32);
+            }
+        }
+
+        if gesture.dragging || gesture.horizontal {
+            return TouchMenuAction::None;
+        }
+
+        match gesture.zone {
+            TouchZone::UpArrow => {
+                let current = self.displayed_y(state);
+                self.set_displayed_y(state, current + ARROW_PAGE);
+                state.sound_manager.play_sfx(1);
+                TouchMenuAction::None
+            }
+            TouchZone::DownArrow => {
+                let current = self.displayed_y(state);
+                self.set_displayed_y(state, current - ARROW_PAGE);
+                state.sound_manager.play_sfx(1);
+                TouchMenuAction::None
+            }
+            TouchZone::Row | TouchZone::Left | TouchZone::Right => {
+                let Some(pressed) = gesture.pressed else {
+                    return TouchMenuAction::None;
+                };
+                let released = self.hit_test(state, release.0, release.1);
+                let same = matches!(released, Some((i, z)) if i == pressed && z == gesture.zone);
+                if !same {
+                    return TouchMenuAction::None;
+                }
+                let selectable = self.entries.get(pressed).map(|(_, e)| e.selectable()).unwrap_or(false);
+                if !selectable {
+                    return TouchMenuAction::None;
+                }
+                self.tap_flash.set(Some((pressed, TAP_FLASH_FRAMES)));
+                self.last_active_frame.set(Some(state.touch_controls.ui_frame));
+                self.last_active_at.set(Some(Instant::now()));
+                match gesture.zone {
+                    TouchZone::Left => TouchMenuAction::Left(pressed),
+                    TouchZone::Right => TouchMenuAction::Right(pressed),
+                    _ => TouchMenuAction::Select(pressed),
+                }
+            }
+        }
+    }
+
+    #[inline]
+    fn selection_compute_y(&self, state: &SharedGameState) -> f32 {
+        let selected_y = self.get_selected_entry_y() as f32;
+        let mut computed_y = (self.y as f32).max(MENU_MIN_PADDING);
+
+        if (selected_y + MENU_MIN_PADDING) > state.canvas_size.1 - MENU_MIN_PADDING {
+            computed_y -= (selected_y + MENU_MIN_PADDING) - (state.canvas_size.1 - MENU_MIN_PADDING) + 4.0;
+        }
+
+        computed_y
+    }
+
     #[inline]
     fn compute_y(&self, state: &SharedGameState, selected_y: Option<f32>) -> f32 {
         let selected_y = selected_y.unwrap_or(self.get_selected_entry_y() as f32);
@@ -947,7 +1469,12 @@ impl<T: std::cmp::PartialEq + std::default::Default + Clone> Menu<T> {
             computed_y -= (selected_y + MENU_MIN_PADDING) - (state.canvas_size.1 - MENU_MIN_PADDING) + 4.0;
         }
 
-        computed_y
+        let displayed = computed_y + self.touch_scroll.get();
+        if let Some((min_y, max_y)) = self.scroll_limits(state) {
+            displayed.clamp(min_y, max_y)
+        } else {
+            computed_y
+        }
     }
 
     fn get_selected_entry_y(&self) -> u16 {
@@ -973,5 +1500,232 @@ impl<T: std::cmp::PartialEq + std::default::Default + Clone> Menu<T> {
         }
 
         entry_y
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::touch_controls::TouchEvent;
+
+    
+    struct Env {
+        state: SharedGameState,
+        controller: CombinedMenuController,
+        menu: Menu<usize>,
+        _guard: std::sync::MutexGuard<'static, ()>,
+    }
+
+    fn setup(rows: usize) -> Env {
+        let guard = crate::TEST_CONTEXT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ctx = Context::new();
+        ctx.headless = true;
+        crate::framework::filesystem::mount_vfs(&mut ctx, Box::new(crate::data::builtin_fs::BuiltinFS::new()));
+        let mut state = SharedGameState::new(&mut ctx).expect("state");
+        state.settings.touch_controls = true;
+        state.canvas_size = (426.0, 240.0);
+
+        let mut menu = Menu::new(0, 0, 220, 0);
+        for i in 0..rows {
+            menu.push_entry(i, MenuEntry::Active(format!("设置 {i}")));
+        }
+        menu.push_entry(rows, MenuEntry::Active("< 返回".to_owned()));
+        menu.update_height(&state);
+        menu.x = ((state.canvas_size.0 - menu.width as f32) / 2.0).floor() as isize;
+        menu.y = ((state.canvas_size.1 - menu.height as f32) / 2.0).floor() as isize;
+        menu.selected = 0;
+
+        Env { state, controller: CombinedMenuController::new(), menu, _guard: guard }
+    }
+
+    impl Env {
+        fn tick(&mut self) -> MenuSelectionResult<'_, usize> {
+            let result = self.menu.tick(&mut self.controller, &mut self.state);
+            result
+        }
+
+        fn end_frame(&mut self) {
+            self.state.touch_controls.end_frame_touch_ui();
+        }
+
+        fn row_center(&self, index: usize) -> (f64, f64) {
+            let displayed = self.menu.displayed_y(&self.state);
+            let mut y = displayed + 8.0;
+            for (i, (id, entry)) in self.menu.entries.iter().enumerate() {
+                let h = self.menu.entry_layout_height(id, entry);
+                if i == index {
+                    return ((self.menu.x + self.menu.width as isize / 2) as f64, (y + h / 2.0) as f64);
+                }
+                y += h;
+            }
+            panic!("row {index} missing");
+        }
+
+        fn down(&mut self, id: u64, x: f64, y: f64) {
+            self.state.touch_controls.apply_event(TouchEvent::Down { id, x, y });
+        }
+
+        fn mv(&mut self, id: u64, x: f64, y: f64) {
+            self.state.touch_controls.apply_event(TouchEvent::Move { id, x, y });
+        }
+
+        fn up(&mut self, id: u64) {
+            self.state.touch_controls.apply_event(TouchEvent::Up { id });
+        }
+    }
+
+    fn is_none(result: &MenuSelectionResult<'_, usize>) -> bool {
+        matches!(result, MenuSelectionResult::None)
+    }
+
+    fn selected_index(result: &MenuSelectionResult<'_, usize>) -> Option<usize> {
+        match result {
+            MenuSelectionResult::Selected(idx, _) => Some(*idx),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn touch_down_highlights_and_activates_only_on_release() {
+        let mut env = setup(24);
+        let (x, y) = env.row_center(2);
+        env.down(1, x, y);
+        let down = env.tick();
+        assert!(is_none(&down), "touch down must not activate a settings row");
+        assert_eq!(env.menu.press_highlight.get(), Some(2));
+        env.end_frame();
+
+        env.up(1);
+        let up = env.tick();
+        assert_eq!(selected_index(&up), Some(2));
+        assert_eq!(env.menu.press_highlight.get(), None);
+        assert!(matches!(env.menu.tap_flash.get(), Some((2, frames)) if frames > 0));
+    }
+
+    #[test]
+    fn quick_same_frame_tap_activates_and_flashes() {
+        let mut env = setup(24);
+        let (x, y) = env.row_center(3);
+        env.down(7, x, y);
+        env.up(7);
+        let result = env.tick();
+        assert_eq!(selected_index(&result), Some(3));
+        assert!(matches!(env.menu.tap_flash.get(), Some((3, frames)) if frames > 0));
+    }
+
+    #[test]
+    fn vertical_drag_scrolls_and_does_not_activate_on_lift() {
+        let mut env = setup(24);
+        assert!(env.menu.scroll_limits(&env.state).is_some(), "menu should be taller than the canvas");
+        let before = env.menu.displayed_y(&env.state);
+        let (x, y) = env.row_center(4);
+        env.down(2, x, y);
+        let down = env.tick();
+        assert!(is_none(&down));
+        env.end_frame();
+
+        env.mv(2, x, y - 48.0);
+        let drag = env.tick();
+        assert!(is_none(&drag), "dragging must not activate a row");
+        env.end_frame();
+
+        let after = env.menu.displayed_y(&env.state);
+        assert!(after < before - 20.0, "dragging finger up should scroll down, before={before} after={after}");
+
+        env.up(2);
+        let up = env.tick();
+        assert!(is_none(&up), "lifting after a scroll drag must not activate a row");
+        assert_eq!(env.menu.tap_flash.get(), None);
+    }
+
+    #[test]
+    fn moving_off_pressed_row_before_lift_does_not_activate() {
+        let mut env = setup(24);
+        let (x, y) = env.row_center(2);
+        env.down(3, x, y);
+        let down = env.tick();
+        assert!(is_none(&down));
+        env.end_frame();
+
+        // Leave the row horizontally without turning the gesture into a vertical scroll.
+        env.mv(3, x - 180.0, y);
+        let moved = env.tick();
+        assert!(is_none(&moved));
+        env.end_frame();
+
+        env.up(3);
+        let up = env.tick();
+        assert!(is_none(&up), "releasing off the pressed row must not activate it");
+    }
+
+    #[test]
+    fn submenu_return_clears_stale_tap_flash_without_replaying() {
+        let mut env = setup(12);
+        let (x, y) = env.row_center(1);
+
+        // Tap "Options" row -> sets tap_flash and transitions to submenu.
+        env.down(21, x, y);
+        let _ = env.tick();
+        env.end_frame();
+        env.up(21);
+        let selected = env.tick();
+        assert_eq!(selected_index(&selected), Some(1));
+        assert!(env.menu.tap_flash.get().is_some());
+        env.end_frame();
+
+        // Simulate spending several frames in a submenu while parent menu is inactive.
+        for _ in 0..10 {
+            env.end_frame();
+        }
+
+        // Returning to parent menu: draw/clear sees the frame gap and clears stale flash immediately.
+        env.menu.clear_stale_touch_feedback(env.state.touch_controls.ui_frame);
+        assert_eq!(env.menu.tap_flash.get(), None, "stale flash must not replay after submenu return");
+        assert_eq!(env.menu.row_feedback_strength(1), None);
+
+        // Ticking the parent menu afterwards must stay clean.
+        let idle = env.tick();
+        assert!(is_none(&idle));
+        assert_eq!(env.menu.tap_flash.get(), None);
+    }
+
+    #[test]
+    fn tactile_row_press_depresses_by_1px_and_fades_smoothly_on_release() {
+        let mut env = setup(12);
+        let (x, y) = env.row_center(2);
+
+        // Idle: 0px offset, no feedback plate.
+        assert_eq!(env.menu.row_press_offset(2), 0.0);
+        assert_eq!(env.menu.row_feedback_strength(2), None);
+
+        // Held down: +1px depression and pressed feedback plate.
+        env.down(22, x, y);
+        let _ = env.tick();
+        assert_eq!(env.menu.row_press_offset(2), 1.0);
+        assert_eq!(env.menu.row_feedback_strength(2), Some((true, 1.0)));
+        env.end_frame();
+
+        // Released: returns to 0px offset and enters smooth release fade.
+        env.up(22);
+        let _ = env.tick();
+        assert_eq!(env.menu.row_press_offset(2), 0.0);
+        let mut prev_strength = match env.menu.row_feedback_strength(2) {
+            Some((false, s)) => s,
+            other => panic!("expected release fade, got {other:?}"),
+        };
+        assert!(prev_strength > 0.9);
+        env.end_frame();
+
+        // Subsequent continuous ticks decay monotonically to None.
+        for _ in 0..TAP_FLASH_FRAMES {
+            let _ = env.tick();
+            env.end_frame();
+            if let Some((is_press, s)) = env.menu.row_feedback_strength(2) {
+                assert!(!is_press);
+                assert!(s < prev_strength, "release fade should decay monotonically");
+                prev_strength = s;
+            }
+        }
+        assert_eq!(env.menu.row_feedback_strength(2), None);
     }
 }

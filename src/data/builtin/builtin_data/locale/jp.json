@@ -134,7 +134,9 @@
       },
       "controls": "ボタン変更",
       "controls_menu": {
-        "display_touch_controls": "タッチコントロールを表示する: "
+        "display_touch_controls": "タッチコントロールを表示する: ",
+        "touch_autofire": "射撃ボタン長押し連射: ",
+        "touch_autofire_lock": "上スワイプ連射ロック: "
       },
       "language": "言語",
       "language_menu": {

@@ -192,7 +192,9 @@ impl TouchCustomizer {
         }
 
         let toolbar = self.build_toolbar(state.canvas_size);
-        let (base_layout, _safe) = touch_layout::compute_base(state, ctx);
+        let (base_layout, safe) = touch_layout::compute_base(state, ctx);
+        self.working.rebase_from_legacy_default(state.canvas_size, base_layout.lx_per_dp, base_layout.ly_per_dp, safe);
+        self.snapshot.rebase_from_legacy_default(state.canvas_size, base_layout.lx_per_dp, base_layout.ly_per_dp, safe);
         let current_layout = touch_layout::compute_with_custom(state, ctx, &self.working);
 
         // If our active finger lifted, release it.

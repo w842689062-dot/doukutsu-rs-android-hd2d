@@ -138,7 +138,9 @@
       },
       "controls": "Controls...",
       "controls_menu": {
-        "display_touch_controls": "Display touch controls:"
+        "display_touch_controls": "Display touch controls:",
+        "touch_autofire": "Hold-to-autofire:",
+        "touch_autofire_lock": "Swipe-up autofire lock: "
       },
       "language": "Language...",
       "language_menu": {

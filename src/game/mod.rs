@@ -216,6 +216,7 @@ impl Game {
                         scene.draw_tick(state_ref)?;
                         for _ in 0..loops {
                             scene.tick(state_ref, ctx)?;
+                            state_ref.touch_controls.end_frame_touch_ui();
                         }
                     }
                     self.fps.tick_count = self.fps.tick_count.saturating_add(loops);
@@ -225,6 +226,7 @@ impl Game {
                 if let Some(scene) = self.scene.get_mut() {
                     let state_ref = self.state.get_mut();
                     scene.tick(state_ref, ctx)?;
+                    state_ref.touch_controls.end_frame_touch_ui();
                 }
             }
         }

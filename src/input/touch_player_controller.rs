@@ -5,7 +5,7 @@ use crate::framework::context::Context;
 use crate::framework::error::GameResult;
 use crate::game::shared_game_state::SharedGameState;
 use crate::input::player_controller::PlayerController;
-use crate::input::touch_controls::{TouchControlType, TouchControls};
+use crate::input::touch_controls::{TouchControlType, TouchControls, AUTOFIRE_LOCK_THRESHOLD};
 use crate::input::touch_layout::{self, CircleButton, TouchLayout, SLIDE_OUT};
 
 /// Touch player controller implementing touch-controls-spec v0.2.
@@ -22,6 +22,20 @@ pub struct TouchPlayerController {
     dpad_captured: Option<u64>,
     prev_pressed_visual: u16,
     prev_dpad_visual: u8,
+    /// From settings.touch_autofire; refreshed each update().
+    autofire: bool,
+    /// From settings.touch_autofire_lock; refreshed each update().
+    autofire_lock_enabled: bool,
+    /// True while swipe-up autofire lock is engaged.
+    autofire_locked: bool,
+    /// Finger currently holding Shoot and eligible to swipe up to lock: (id, start_y).
+    shoot_finger: Option<(u64, f32)>,
+    /// Finger that just engaged autofire_locked; ignored for unlock until lifted.
+    lock_origin_finger: Option<u64>,
+    /// Finger that tapped Shoot to unlock; suppressed from firing/re-locking until lifted.
+    unlock_suppress_finger: Option<u64>,
+    /// Frames the shoot button has been held (for autofire pulsing).
+    autofire_counter: u8,
 }
 
 bitfield! {
@@ -153,6 +167,13 @@ impl TouchPlayerController {
             dpad_captured: None,
             prev_pressed_visual: 0,
             prev_dpad_visual: 0,
+            autofire: true,
+            autofire_lock_enabled: true,
+            autofire_locked: false,
+            shoot_finger: None,
+            lock_origin_finger: None,
+            unlock_suppress_finger: None,
+            autofire_counter: 0,
         }
     }
 
@@ -319,6 +340,12 @@ impl TouchPlayerController {
                 self.held.clear();
                 self.dpad_captured = None;
                 self.dpad_sector = Dir::None;
+                self.autofire_locked = false;
+                self.shoot_finger = None;
+                self.lock_origin_finger = None;
+                self.unlock_suppress_finger = None;
+                touch.autofire_locked = false;
+                touch.autofire_lock_progress = 0.0;
                 touch.pressed_visual = 0;
                 touch.dpad_visual = 0;
                 self.prev_pressed_visual = 0;
@@ -330,6 +357,12 @@ impl TouchPlayerController {
                 self.held.clear();
                 self.dpad_captured = None;
                 self.dpad_sector = Dir::None;
+                self.autofire_locked = false;
+                self.shoot_finger = None;
+                self.lock_origin_finger = None;
+                self.unlock_suppress_finger = None;
+                touch.autofire_locked = false;
+                touch.autofire_lock_progress = 0.0;
                 self.prev_pressed_visual = 0;
                 self.prev_dpad_visual = 0;
                 self.state.set_jump(
@@ -363,17 +396,55 @@ impl TouchPlayerController {
 
                 self.update_dpad(layout, &points);
 
+                if !self.autofire_lock_enabled {
+                    self.autofire_locked = false;
+                    self.shoot_finger = None;
+                    self.lock_origin_finger = None;
+                    self.unlock_suppress_finger = None;
+                }
+
+                // Clear finger guards once those fingers lift.
+                if let Some(lid) = self.lock_origin_finger {
+                    if !points.iter().any(|(pid, _, _)| *pid == lid) {
+                        self.lock_origin_finger = None;
+                    }
+                }
+                if let Some(uid) = self.unlock_suppress_finger {
+                    if !points.iter().any(|(pid, _, _)| *pid == uid) {
+                        self.unlock_suppress_finger = None;
+                    }
+                }
+
                 let mut next_held: Vec<(u64, u16)> = Vec::new();
                 let mut bits = 0u16;
+                let mut shoot_candidates: Vec<(u64, f32, f32)> = Vec::new();
                 for (id, x, y) in &points {
                     // A finger captured by the D-Pad does not also press action buttons.
                     if self.dpad_captured == Some(*id) {
                         continue;
                     }
+                    // A finger that tapped Shoot to unlock stays suppressed until lifted.
+                    if self.unlock_suppress_finger == Some(*id) {
+                        continue;
+                    }
                     let prev = self.held.iter().find(|(hid, _)| hid == id).map(|(_, b)| *b).unwrap_or(0);
                     let mut assigned = Self::assign_action_buttons(layout, *x, *y, prev);
+                    // Keep the shoot_finger assigned to Shoot while sliding upward toward the lock badge.
+                    if self.autofire_lock_enabled && !self.autofire_locked {
+                        if let Some((sf_id, start_y)) = self.shoot_finger {
+                            if sf_id == *id
+                                && (*x - layout.shoot.cx).abs() <= layout.shoot.hit_r * 1.45
+                                && *y <= start_y + layout.shoot.hit_r * 0.6
+                            {
+                                assigned |= BIT_SHOOT;
+                            }
+                        }
+                    }
                     if touch.points.iter().any(|p| p.id == *id && touch.is_dialog_owned(p.touch_id)) {
                         assigned &= !(BIT_PAUSE | BIT_INV | BIT_MAP);
+                    }
+                    if assigned & BIT_SHOOT != 0 {
+                        shoot_candidates.push((*id, *x, *y));
                     }
                     if assigned != 0 {
                         next_held.push((*id, assigned));
@@ -382,8 +453,48 @@ impl TouchPlayerController {
                 }
                 self.held = next_held;
 
+                let mut lock_progress = 0.0f32;
+                if self.autofire_lock_enabled {
+                    if self.autofire_locked {
+                        // A fresh tap on Shoot (not the finger that just engaged lock) unlocks autofire.
+                        if let Some((tap_id, _, _)) = shoot_candidates
+                            .iter()
+                            .copied()
+                            .find(|(id, _, _)| self.lock_origin_finger != Some(*id))
+                        {
+                            self.autofire_locked = false;
+                            self.unlock_suppress_finger = Some(tap_id);
+                            self.shoot_finger = None;
+                            bits &= !BIT_SHOOT;
+                            haptic = Some(10);
+                        }
+                    } else {
+                        if let Some((sf_id, start_y)) = self.shoot_finger {
+                            if let Some((_, _, fy)) = shoot_candidates.iter().copied().find(|(id, _, _)| *id == sf_id) {
+                                let drag_up = (start_y - fy).max(0.0);
+                                lock_progress = (drag_up / AUTOFIRE_LOCK_THRESHOLD).clamp(0.0, 1.0);
+                                if drag_up >= AUTOFIRE_LOCK_THRESHOLD {
+                                    self.autofire_locked = true;
+                                    self.lock_origin_finger = Some(sf_id);
+                                    self.shoot_finger = None;
+                                    lock_progress = 1.0;
+                                    haptic = Some(18);
+                                }
+                            } else {
+                                self.shoot_finger = None;
+                            }
+                        } else if let Some((id, _, y)) = shoot_candidates.first().copied() {
+                            self.shoot_finger = Some((id, y));
+                        }
+                    }
+                }
+
+                touch.autofire_lock_enabled = self.autofire_lock_enabled;
+                touch.autofire_locked = self.autofire_locked;
+                touch.autofire_lock_progress = if self.autofire_locked { 1.0 } else { lock_progress };
+
                 self.state.set_jump(bits & BIT_JUMP != 0);
-                self.state.set_shoot(bits & BIT_SHOOT != 0);
+                self.state.set_shoot((bits & BIT_SHOOT != 0) || self.autofire_locked);
                 self.state.set_prev_weapon(bits & BIT_PREV != 0);
                 self.state.set_next_weapon(bits & BIT_NEXT != 0);
                 self.state.set_map(bits & BIT_MAP != 0);
@@ -428,6 +539,8 @@ impl TouchPlayerController {
 
 impl PlayerController for TouchPlayerController {
     fn update(&mut self, state: &mut SharedGameState, ctx: &mut Context) -> GameResult {
+        self.autofire = state.settings.touch_autofire;
+        self.autofire_lock_enabled = state.settings.touch_autofire_lock;
         let layout = touch_layout::compute(state, ctx);
         let haptic = self.update_touch(&mut state.touch_controls, &layout, state.canvas_size);
         if state.touch_custom.haptic_enabled {
@@ -442,6 +555,25 @@ impl PlayerController for TouchPlayerController {
     fn update_trigger(&mut self) {
         let mut trigger = self.state.0 ^ self.old_state.0;
         trigger &= self.state.0;
+
+        // Hold-to-autofire for semi-auto weapons (polar star, fireball, etc.).
+        // Machine gun / Spur still read shoot() level; pulsing trigger_shoot is additive.
+        const AUTOFIRE_INTERVAL: u8 = 4;
+        if (self.autofire || self.autofire_locked) && self.state.shoot() {
+            if self.autofire_counter == 0 {
+                // First held frame: the natural press edge already sets trigger_shoot.
+                self.autofire_counter = 1;
+            } else {
+                self.autofire_counter += 1;
+                if self.autofire_counter > AUTOFIRE_INTERVAL {
+                    trigger |= BIT_SHOOT;
+                    self.autofire_counter = 1;
+                }
+            }
+        } else {
+            self.autofire_counter = 0;
+        }
+
         self.old_state = self.state;
         self.trigger = KeyState(trigger);
     }
@@ -712,5 +844,203 @@ mod tests {
         assert!(overlay.restrict(TouchControlType::Dialog) == TouchControlType::Dialog);
         assert!(overlay.restrict(TouchControlType::Controls) == TouchControlType::None);
         assert!(TouchOverlay::None.restrict(TouchControlType::Controls) == TouchControlType::Controls);
+    }
+
+    #[test]
+    fn quick_tap_down_up_same_poll_still_consumable() {
+        let mut t = TouchControls::new();
+        let bounds = close_button_bounds(CANVAS.0, 0.0, 0.0);
+        let x = (bounds.left + bounds.right) as f64 / 2.0;
+        let y = (bounds.top + bounds.bottom) as f64 / 2.0;
+
+        // Same event poll: Down then Up before any UI tick.
+        t.apply_event(TouchEvent::Down { id: 9, x, y });
+        t.apply_event(TouchEvent::Up { id: 9 });
+        assert!(t.points.is_empty());
+        assert!(t.consume_click_in(bounds), "released tap must still reach overlay UI");
+        assert!(!t.consume_click_in(bounds));
+
+        t.end_frame_touch_ui();
+        assert!(!t.consume_click_in(bounds));
+    }
+
+    #[test]
+    fn autofire_pulses_trigger_shoot_while_held() {
+        let l = layout();
+        let mut t = TouchControls::new();
+        let mut c = TouchPlayerController::new();
+        c.autofire = true;
+        t.control_type = TouchControlType::Controls;
+        t.apply_event(TouchEvent::Down {
+            id: 3,
+            x: l.shoot.cx as f64,
+            y: l.shoot.cy as f64,
+        });
+
+        let mut triggers = 0u32;
+        for _ in 0..12 {
+            step(&mut c, &mut t, &l);
+            if c.trigger_shoot() {
+                triggers += 1;
+            }
+            assert!(c.shoot(), "shoot level must stay held");
+        }
+        // Natural edge on frame 1, then pulses every 4 held frames => >1
+        assert!(triggers >= 3, "expected repeated trigger_shoot, got {triggers}");
+    }
+
+    #[test]
+    fn autofire_off_only_fires_once_per_press() {
+        let l = layout();
+        let mut t = TouchControls::new();
+        let mut c = TouchPlayerController::new();
+        c.autofire = false;
+        t.control_type = TouchControlType::Controls;
+        t.apply_event(TouchEvent::Down {
+            id: 4,
+            x: l.shoot.cx as f64,
+            y: l.shoot.cy as f64,
+        });
+
+        let mut triggers = 0u32;
+        for _ in 0..12 {
+            step(&mut c, &mut t, &l);
+            if c.trigger_shoot() {
+                triggers += 1;
+            }
+        }
+        assert_eq!(triggers, 1);
+    }
+
+    #[test]
+    fn swipe_up_on_shoot_locks_autofire_and_keeps_firing_after_lift() {
+        let l = layout();
+        let mut t = TouchControls::new();
+        let mut c = TouchPlayerController::new();
+        c.autofire = true;
+        c.autofire_lock_enabled = true;
+        t.control_type = TouchControlType::Controls;
+
+        // Press Shoot and drag upward past AUTOFIRE_LOCK_THRESHOLD.
+        t.apply_event(TouchEvent::Down { id: 10, x: l.shoot.cx as f64, y: l.shoot.cy as f64 });
+        step(&mut c, &mut t, &l);
+        assert!(!c.autofire_locked);
+
+        t.apply_event(TouchEvent::Move {
+            id: 10,
+            x: l.shoot.cx as f64,
+            y: (l.shoot.cy - AUTOFIRE_LOCK_THRESHOLD - 4.0) as f64,
+        });
+        step(&mut c, &mut t, &l);
+        assert!(c.autofire_locked, "dragging up past threshold should lock autofire");
+        assert!(t.autofire_locked);
+
+        // Lift finger: should remain locked and keep firing + pulsing trigger_shoot.
+        t.apply_event(TouchEvent::Up { id: 10 });
+        let mut triggers = 0u32;
+        for _ in 0..12 {
+            step(&mut c, &mut t, &l);
+            assert!(c.autofire_locked);
+            assert!(c.shoot(), "locked autofire must keep shoot() held after lift");
+            if c.trigger_shoot() {
+                triggers += 1;
+            }
+        }
+        assert!(triggers >= 2, "locked autofire must keep pulsing trigger_shoot, got {triggers}");
+    }
+
+    #[test]
+    fn tapping_shoot_again_unlocks_autofire_and_stops_firing() {
+        let l = layout();
+        let mut t = TouchControls::new();
+        let mut c = TouchPlayerController::new();
+        c.autofire = true;
+        c.autofire_lock_enabled = true;
+        t.control_type = TouchControlType::Controls;
+
+        // Engage lock
+        t.apply_event(TouchEvent::Down { id: 11, x: l.shoot.cx as f64, y: l.shoot.cy as f64 });
+        step(&mut c, &mut t, &l);
+        t.apply_event(TouchEvent::Move {
+            id: 11,
+            x: l.shoot.cx as f64,
+            y: (l.shoot.cy - AUTOFIRE_LOCK_THRESHOLD - 5.0) as f64,
+        });
+        step(&mut c, &mut t, &l);
+        t.apply_event(TouchEvent::Up { id: 11 });
+        step(&mut c, &mut t, &l);
+        assert!(c.autofire_locked);
+
+        // Tap Shoot again to unlock (must not re-lock or keep shooting)
+        t.apply_event(TouchEvent::Down { id: 12, x: l.shoot.cx as f64, y: l.shoot.cy as f64 });
+        step(&mut c, &mut t, &l);
+        assert!(!c.autofire_locked, "tapping Shoot must unlock autofire");
+        assert!(!t.autofire_locked);
+        assert!(!c.shoot(), "unlock tap must stop firing immediately");
+
+        t.apply_event(TouchEvent::Up { id: 12 });
+        step(&mut c, &mut t, &l);
+        assert!(!c.autofire_locked);
+        assert!(!c.shoot());
+    }
+
+    #[test]
+    fn leaving_controls_mode_clears_autofire_lock() {
+        let l = layout();
+        let mut t = TouchControls::new();
+        let mut c = TouchPlayerController::new();
+        c.autofire_lock_enabled = true;
+        t.control_type = TouchControlType::Controls;
+
+        t.apply_event(TouchEvent::Down { id: 13, x: l.shoot.cx as f64, y: l.shoot.cy as f64 });
+        step(&mut c, &mut t, &l);
+        t.apply_event(TouchEvent::Move {
+            id: 13,
+            x: l.shoot.cx as f64,
+            y: (l.shoot.cy - AUTOFIRE_LOCK_THRESHOLD - 6.0) as f64,
+        });
+        step(&mut c, &mut t, &l);
+        t.apply_event(TouchEvent::Up { id: 13 });
+        step(&mut c, &mut t, &l);
+        assert!(c.autofire_locked);
+
+        // Enter pause / dialog
+        t.control_type = TouchControlType::Dialog;
+        step(&mut c, &mut t, &l);
+        assert!(!c.autofire_locked);
+        assert!(!t.autofire_locked);
+        assert!(!c.shoot());
+
+        // Returning to Controls stays unlocked
+        t.control_type = TouchControlType::Controls;
+        step(&mut c, &mut t, &l);
+        assert!(!c.autofire_locked);
+        assert!(!c.shoot());
+    }
+
+    #[test]
+    fn swipe_up_does_not_lock_when_setting_is_disabled() {
+        let l = layout();
+        let mut t = TouchControls::new();
+        let mut c = TouchPlayerController::new();
+        c.autofire = true;
+        c.autofire_lock_enabled = false;
+        t.control_type = TouchControlType::Controls;
+
+        t.apply_event(TouchEvent::Down { id: 14, x: l.shoot.cx as f64, y: l.shoot.cy as f64 });
+        step(&mut c, &mut t, &l);
+        t.apply_event(TouchEvent::Move {
+            id: 14,
+            x: l.shoot.cx as f64,
+            y: (l.shoot.cy - AUTOFIRE_LOCK_THRESHOLD - 10.0) as f64,
+        });
+        step(&mut c, &mut t, &l);
+        assert!(!c.autofire_locked);
+        assert!(!t.autofire_locked);
+
+        t.apply_event(TouchEvent::Up { id: 14 });
+        step(&mut c, &mut t, &l);
+        assert!(!c.autofire_locked);
+        assert!(!c.shoot());
     }
 }

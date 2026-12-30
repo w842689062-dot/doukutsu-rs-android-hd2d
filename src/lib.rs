@@ -30,3 +30,6 @@ mod sound;
 mod util;
 #[cfg(test)]
 mod step3_tests;
+
+#[cfg(test)]
+pub(crate) static TEST_CONTEXT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

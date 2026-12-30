@@ -140,7 +140,9 @@
       },
       "controls": "操作...",
       "controls_menu": {
-        "display_touch_controls": "显示触控按键："
+        "display_touch_controls": "显示触控按键：",
+        "touch_autofire": "长按射击键连射：",
+        "touch_autofire_lock": "上滑锁定连射："
       },
       "language": "语言...",
       "language_menu": {
